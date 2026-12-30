@@ -51,7 +51,8 @@ function M.spawn(id, at, yaw, factor)
     local class = smtvv.devil_asset_table.GetDevilAssetClassData(id)
     if not class or not unreal.system.LoadClassAsset_Blocking(class) then return nil, "no figure for " .. id end
     local turn = math.rad(yaw) / 2
-    local place = { Translation = at, Rotation = { X = 0, Y = 0, Z = math.sin(turn), W = math.cos(turn) }, Scale3D = cube(1) }
+    -- Only X, Y and Z: points of the trail may carry more (air), and the game refuses those.
+    local place = { Translation = { X = at.X, Y = at.Y, Z = at.Z }, Rotation = { X = 0, Y = 0, Z = math.sin(turn), W = math.cos(turn) }, Scale3D = cube(1) }
     local actor = world.BeginDeferredActorSpawnFromClass(class, place, "AlwaysSpawn", nil)
     if not actor then return nil, "not spawned: " .. tostring(class) end
     local self = setmetatable({ actor = actor, id = id, yaw = yaw, factor = factor, size = factor, lift = 0, visible = true, rate = 1, checked = 0 }, Figure)

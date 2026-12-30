@@ -99,7 +99,7 @@ unreal={internationalization={GetCurrentLanguage=function() return LANGUAGE end}
   SpawnObject=function(c,o) assert(c=="/Script/Project.ScriptMessageAsset" and o==BASE) SPAWNED=(SPAWNED or 0)+1 MESSAGES="texts"..SPAWNED TEXTS={} return MESSAGES end,
   GetAllActorsOfClass=function() local o={} for k in pairs(ACT) do o[#o+1]=k end return o end,
   GetAllActorsWithTag=function(t) local o={} for k,a in pairs(ACT) do if a.tag==t then o[#o+1]=k end end return o end,
-  BeginDeferredActorSpawnFromClass=function(c,t,h) assert(h=="AlwaysSpawn") if c:find("EventScriptBase") then assert(not BASE) BASE="base" PROPS={} return BASE end N=N+1 local k="a"..N ACT[k]={mesh=1,scale=t.Scale3D.X,at=V(t.Translation),collide=true,class=c} return k end,
+  BeginDeferredActorSpawnFromClass=function(c,t,h) assert(h=="AlwaysSpawn") for k in pairs(t.Translation) do assert(k=='X' or k=='Y' or k=='Z',"there is no "..k) end if c:find("EventScriptBase") then assert(not BASE) BASE="base" PROPS={} return BASE end N=N+1 local k="a"..N ACT[k]={mesh=1,scale=t.Scale3D.X,at=V(t.Translation),collide=true,class=c} return k end,
   FinishSpawningActor=function(k) if k==BASE then return k end MADE=MADE+1 return k end},
  class=function(p) return setmetatable({},{__index=function(_,k) if k=="Get" then return function() return p end end return {on=function(_,f) HOOKS[k]=f end} end}) end,
  data_table_library={GetDataTableRowNames=function() local o={"NewRow","NewRow_8"} for i,c in ipairs(SCRIPT.commands) do o[#o+1]="me_1a2b_"..(c.label or "#"..i) end return o end},
@@ -351,6 +351,11 @@ run("ON=true frames(400)")
 ok("Turning it on lines up 3 demons in the fan", "select(2,one())==3 and SHAPES.fan()")
 run("P=nil frames(2000) P={X=0,Y=0,Z=41}")
 ok("After repeated unexpected errors it stops at the third", "has('error 3') and not has('error 4')")
+# another party after a long walk, when the beginning of the trail is gone
+run("SPREAD=100 RESUME=4.8 form('fan') walk(600,10) kept=nth(75) PARTY={8,7,5} stayed=true for _=1,90 do frame() stayed=stayed and nth(75)==kept end")
+ok("After a long walk, a new demon appears at once and the others stay", "nth(1042) and not nth(1042).hidden and not nth(44) and stayed and not has('error')")
+run("form('fan') for _=1,4 do local p=P P=nil frame() P=p frames(4500) end")
+ok("Unexpected errors far apart do not add up", "has('error 1') and not has('error 2') and select(2,one())==3")
 # talking
 run(r"""
 function command(n) return SCRIPT.commands[n-2] end      -- the row numbers of the table include the game's own two rows

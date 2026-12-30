@@ -32,6 +32,7 @@ local leave = 480                   -- follow again when the hero is this far fr
 local NEAR = 300 / 480              -- and also this part of it away from the edge of the nearest demon
 local spread = 1                    -- distance while following, set by the player (1 = 100%)
 local errors, rest = 0, 0           -- number of unexpected failures, and seconds left to rest
+local fine = 0                      -- seconds they have followed since the last failure. After 60, the failures are forgotten
 
 ---------------------------------------------------------------- state
 
@@ -644,13 +645,16 @@ infinifusion.tick.on(function(frame)
         talk.sweep()
     end
     local ok, reason = pcall(step, player, math.min(frame.seconds, 0.1))
-    if not ok then                  -- After an unexpected failure, removes them and rests. After three in a row, stops until Enabled is switched off and on
+    if not ok then                  -- After an unexpected failure, removes them and rests. After three without a good minute in between, stops until Enabled is switched off and on
         pcall(drop, "error")
         team, trail = {}, nil
         pcall(figure.sweep)
         errors = errors + 1
-        rest = errors < 3 and 10 or math.huge
+        rest, fine = errors < 3 and 10 or math.huge, 0
         log(("error %d: %s"):format(errors, tostring(reason)))
+    elseif errors > 0 and rest <= 0 and trail and not hidden then
+        fine = fine + math.min(frame.seconds, 0.1)
+        if fine >= 60 then errors = 0 end
     end
 end)
 
