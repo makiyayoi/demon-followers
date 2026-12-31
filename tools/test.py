@@ -57,7 +57,7 @@ function C.EndScript() over() end
 function C.BI_LookAt(o,m,n) assert((m=="mesh:pawn" and n=="Gaze_Target") or (m==nil and n=="None")) ACT[o].gaze=m end function C.BI_SetLimitLookAtRange() end
 HOOKS={} function C.GetActorRightVector() return {X=0,Y=1,Z=0} end
 -- Bones { name, front, right, up } (at size 1.0). SKEL has the bones of each demon
-local MAN={{"root",0,0,0},{"b_pelvis",0,0,90},{"b_spine",0,0,120},{"b_head",0,0,150},{"b_l_hand",0,-60,100},{"b_r_hand",0,60,100},{"b_l_foot",0,-10,0},{"b_r_foot",0,10,0},{"lookat_position",900,0,900}}
+local MAN={{"root",0,0,0},{"b_pelvis",0,0,90},{"b_spine",0,0,120},{"b_head",0,0,150},{"b_l_hand",0,-60,100},{"b_r_hand",0,60,100},{"b_l_foot",0,-10,0},{"lookat_position",900,0,900}}
 SKEL={}
 local function bones(o) return SKEL[tonumber(ACT[o:match("^mesh:(.*)")].class:match("%d+"))] or MAN end
 function C.GetNumBones(o) return #bones(o) end function C.GetBoneName(o,i) return bones(o)[i+1][1] end
@@ -538,7 +538,6 @@ ok("Motions: a battle in between makes them disappear, and they idle after it", 
 run("""TABLES={[1151]={IDLE01={nil,"idle"},RUN={nil,"idle"}},[1157]={IDLE01={nil,"idle"}}} IDS[21]=1157 IDS[22]=1151 IDS[23]=1161
 ON=true LOOKING=false VIEW=nil IGNORE=false BATTLE=false PARTY={21,255,255} ACT={} P={X=0,Y=0,Z=41} boot() frames(150) stood=one().walk==nil and one().motion=="IDLE01" walk(400,10)""")
 ok("Guests: one without a motion for running walks, and it stays one walk", "stood and one().walk=='/Game/Design/Character/NPC/npc607_chaoko/Anim/Event/AN_npc607_EVT_v_walk_loop.AN_npc607_EVT_v_walk_loop' and WALKED==1 and RATE==2.2 and P.X-one().at.X<400")
-ok("Guests: the walk is measured once for the log", "has('walk of 1157: made for') and not has('cannot measure')")
 run("frames(120)")
 ok("Guests: stands when the hero stands, at the usual speed", "one().walk==nil and one().motion=='IDLE01' and RATE==1")
 run("walk(200,10) again=one().walk~=nil and WALKED==2 and RATE==2.2 PARTY={22,255,255} ACT={} boot() frames(150) walk(100,10)")

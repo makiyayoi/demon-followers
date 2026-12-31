@@ -49,7 +49,7 @@ end
 -- The people of the story who fight along for a while have no motion for running: their tables have nothing there, or standing (npc609).
 -- They have one for walking, made for the scenes of the story. It is not in the table, so it is played by its path.
 local WALKERS = { npc605 = true, npc607 = true, npc609 = true, npc611 = true, npc629 = true }
-local WALK_SPEED, SLOWEST, FASTEST = 140, 0.8, 2.2     -- cm per second that one step of it is made for (a guess), and the limits of its speed
+local WALK_SPEED, SLOWEST, FASTEST = 140, 0.8, 2.2     -- cm per second it is played at its own speed for (they are made for 96 to 138), and the limits of its speed
 
 local function walk_of(actor)
     local folder, name = tostring(get(get(actor, "Mesh"), "SkeletalMesh")):match("(/Game/.*)/Mesh/SK_(npc%d+)")
@@ -191,31 +191,6 @@ function Figure:look(actor)
     end)
 end
 
--- For the log, once: how fast the foot on the ground goes back (the speed the walk is made for), and whether the body leaves its place.
-function Figure:measure_walk(seconds)
-    local m = self.measuring or { time = 0, way = 0, long = 0, far = 0 }
-    self.measuring = m
-    local ok, why = pcall(function()
-        local mesh, yaw = get(self.actor, "Mesh"), math.rad(self.yaw)
-        local base = call(mesh, "K2_GetComponentLocation")
-        local function ahead(at) return (at.X - base.X) * math.cos(yaw) + (at.Y - base.Y) * math.sin(yaw) end
-        local left, right, body = call(mesh, "GetSocketLocation", "b_l_foot"), call(mesh, "GetSocketLocation", "b_r_foot"), call(mesh, "GetSocketLocation", "b_pelvis")
-        local foot = left.Z < right.Z and "left" or "right"
-        local place = ahead(foot == "left" and left or right)
-        m.time = m.time + seconds
-        if m.foot == foot and m.time > 0.5 then m.way, m.long = m.way + m.place - place, m.long + seconds * self.rate end
-        m.foot, m.place = foot, place
-        m.far = math.max(m.far, math.sqrt((body.X - base.X) ^ 2 + (body.Y - base.Y) ^ 2))
-    end)
-    if not ok then
-        self.measured_walk = true
-        infinifusion.log("cannot measure the walk: " .. tostring(why))
-    elseif m.time > 4 then
-        self.measured_walk = true
-        infinifusion.log(("walk of %d: made for %.0f cm/s, played at %.2f, body up to %.0f cm from its place"):format(self.id, m.way / math.max(m.long, 0.01) / self.size, self.rate, m.far))
-    end
-end
-
 -- Puts the feet at at and turns smoothly to where it goes. speed is the distance per second.
 function Figure:move(at, yaw, speed, seconds)
     if yaw then
@@ -236,7 +211,6 @@ function Figure:move(at, yaw, speed, seconds)
         self.rate = rate
         call(self.player, "SetPlayRate", rate)
     end
-    if self.motion == "WALK" and not self.measured_walk then self:measure_walk(seconds) end
     self.checked = self.checked + seconds
     if self.checked < 1 then return end
     self.checked = 0
