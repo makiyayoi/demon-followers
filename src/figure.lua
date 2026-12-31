@@ -46,6 +46,21 @@ local function still(actor)         -- stops collision and its own movement
     end
 end
 
+-- The people of the story who fight along for a while have no motion for running: their tables have nothing there, or standing (npc609).
+-- They have one for walking, made for the scenes of the story. It is not in the table, so it is played by its path.
+local WALKERS = { npc605 = true, npc607 = true, npc609 = true, npc611 = true, npc629 = true }
+local WALK_SPEED, SLOWEST, FASTEST = 140, 0.8, 2.2     -- cm per second that one step of it is made for (a guess), and the limits of its speed
+
+local function walk_of(actor)
+    local folder, name = tostring(get(get(actor, "Mesh"), "SkeletalMesh")):match("(/Game/.*)/Mesh/SK_(npc%d+)")
+    if not name or not WALKERS[name] then return end
+    local file = "AN_" .. name .. "_EVT_v_walk_loop"
+    local path = ("%s/Anim/Event/%s.%s"):format(folder, file, file)
+    local ok, there = pcall(unreal.system.LoadAsset_Blocking, path)
+    if ok and there then return path end
+    infinifusion.log("no motion for walking: " .. path)
+end
+
 -- factor is set by the player. 1 (100%) is the demon's own size or the size that fits the limit (cap.lua), the same as 100% in ADN.
 function M.spawn(id, at, yaw, factor)
     local class = smtvv.devil_asset_table.GetDevilAssetClassData(id)
@@ -65,11 +80,12 @@ function M.spawn(id, at, yaw, factor)
         self.tag = unreal.object { object = actor, persistent = true, restore = false, set = { Tags = { TAG, TAG .. "_speaker" } } }     -- the second one is for a talk (talk.lua)
         self:fit()
         self.player = call(actor, "GetComponentByClass", "/Script/Project.CharaMotionPlayerComponent")
-        self.runs = call(actor, "HasValidMotion", "RUN")
+        self.walk = walk_of(actor)
+        self.going = self.walk and "WALK" or call(actor, "HasValidMotion", "RUN") and "RUN" or nil      -- the motion for moving
         self:play("IDLE01")
     end)
     if not ok then self:destroy(); return nil, tostring(why) end
-    infinifusion.log(("figure: %d %s %s radius=%.0f run=%s"):format(id, tostring(class):match("[^.]+$"), M.describe(actor), self.radius, tostring(self.runs)))
+    infinifusion.log(("figure: %d %s %s radius=%.0f moves=%s"):format(id, tostring(class):match("[^.]+$"), M.describe(actor), self.radius, tostring(self.going)))
     return self
 end
 
@@ -100,6 +116,12 @@ end
 
 function Figure:play(motion)
     self.motion = motion
+    if motion == "WALK" then
+        unreal.system.LoadAsset_Blocking(self.walk)     -- the game may have put it away meanwhile
+        call(self.actor, "EventPlayMotion", self.walk, true, 0.2, 0)
+        self.rate = 1                                   -- it always begins with this
+        return
+    end
     call(self.actor, "PlayMotion", motion, false, 0, false, 0, 0)
 end
 
@@ -169,6 +191,31 @@ function Figure:look(actor)
     end)
 end
 
+-- For the log, once: how fast the foot on the ground goes back (the speed the walk is made for), and whether the body leaves its place.
+function Figure:measure_walk(seconds)
+    local m = self.measuring or { time = 0, way = 0, long = 0, far = 0 }
+    self.measuring = m
+    local ok, why = pcall(function()
+        local mesh, yaw = get(self.actor, "Mesh"), math.rad(self.yaw)
+        local base = call(mesh, "K2_GetComponentLocation")
+        local function ahead(at) return (at.X - base.X) * math.cos(yaw) + (at.Y - base.Y) * math.sin(yaw) end
+        local left, right, body = call(mesh, "GetSocketLocation", "b_l_foot"), call(mesh, "GetSocketLocation", "b_r_foot"), call(mesh, "GetSocketLocation", "b_pelvis")
+        local foot = left.Z < right.Z and "left" or "right"
+        local place = ahead(foot == "left" and left or right)
+        m.time = m.time + seconds
+        if m.foot == foot and m.time > 0.5 then m.way, m.long = m.way + m.place - place, m.long + seconds * self.rate end
+        m.foot, m.place = foot, place
+        m.far = math.max(m.far, math.sqrt((body.X - base.X) ^ 2 + (body.Y - base.Y) ^ 2))
+    end)
+    if not ok then
+        self.measured_walk = true
+        infinifusion.log("cannot measure the walk: " .. tostring(why))
+    elseif m.time > 4 then
+        self.measured_walk = true
+        infinifusion.log(("walk of %d: made for %.0f cm/s, played at %.2f, body up to %.0f cm from its place"):format(self.id, m.way / math.max(m.long, 0.01) / self.size, self.rate, m.far))
+    end
+end
+
 -- Puts the feet at at and turns smoothly to where it goes. speed is the distance per second.
 function Figure:move(at, yaw, speed, seconds)
     if yaw then
@@ -180,20 +227,23 @@ function Figure:move(at, yaw, speed, seconds)
     if self.acting and speed < 60 then self:go_on(seconds); return end
     self:rest()                     -- it has to walk
     local want = self.motion
-    if self.runs and speed > 60 then want = "RUN" elseif speed < 25 then want = "IDLE01" end
+    if self.going and speed > 60 then want = self.going elseif speed < 25 then want = "IDLE01" end
     if want ~= self.motion then self:play(want) end
-    local rate = self.motion == "RUN" and math.max(0.5, math.min(1.4, speed / 600)) or 1
+    local rate = 1
+    if self.motion == "RUN" then rate = math.max(0.5, math.min(1.4, speed / 600))
+    elseif self.motion == "WALK" then rate = math.max(SLOWEST, math.min(FASTEST, speed / (WALK_SPEED * self.size))) end
     if self.player and math.abs(rate - self.rate) > 0.1 then
         self.rate = rate
         call(self.player, "SetPlayRate", rate)
     end
+    if self.motion == "WALK" and not self.measured_walk then self:measure_walk(seconds) end
     self.checked = self.checked + seconds
     if self.checked < 1 then return end
     self.checked = 0
     local before = self.foot
     self:fit()                      -- corrects it if the game changed the size or the position of the figure
     if math.abs(before - self.foot) > 1 then infinifusion.log(("foot of %d: %.1f -> %.1f"):format(self.id, before, self.foot)) end
-    if not call(self.actor, "IsSameMotion", self.motion) then       -- starts the animation again if it ended
+    if self.motion ~= "WALK" and not call(self.actor, "IsSameMotion", self.motion) then       -- starts the animation again if it ended
         self.again = (self.again or 0) + 1
         if self.again <= 5 then infinifusion.log(("motion of %d ended: %s"):format(self.id, self.motion)) end
         self:play(self.motion)

@@ -57,7 +57,7 @@ function C.EndScript() over() end
 function C.BI_LookAt(o,m,n) assert((m=="mesh:pawn" and n=="Gaze_Target") or (m==nil and n=="None")) ACT[o].gaze=m end function C.BI_SetLimitLookAtRange() end
 HOOKS={} function C.GetActorRightVector() return {X=0,Y=1,Z=0} end
 -- Bones { name, front, right, up } (at size 1.0). SKEL has the bones of each demon
-local MAN={{"root",0,0,0},{"b_pelvis",0,0,90},{"b_spine",0,0,120},{"b_head",0,0,150},{"b_l_hand",0,-60,100},{"b_r_hand",0,60,100},{"b_l_foot",0,-10,0},{"lookat_position",900,0,900}}
+local MAN={{"root",0,0,0},{"b_pelvis",0,0,90},{"b_spine",0,0,120},{"b_head",0,0,150},{"b_l_hand",0,-60,100},{"b_r_hand",0,60,100},{"b_l_foot",0,-10,0},{"b_r_foot",0,10,0},{"lookat_position",900,0,900}}
 SKEL={}
 local function bones(o) return SKEL[tonumber(ACT[o:match("^mesh:(.*)")].class:match("%d+"))] or MAN end
 function C.GetNumBones(o) return #bones(o) end function C.GetBoneName(o,i) return bones(o)[i+1][1] end
@@ -87,9 +87,14 @@ function C.StopMotion(o) ACT[o].playing,ACT[o].queue,ACT[o].motion="NONE",nil,"N
 function animate() for k,a in pairs(ACT) do local t=a.playing and table_of(k)[a.playing] a.age=(a.age or 0)+1/60
  if t and t[1] and a.age>=C.GetPlayLength(t[1]) then if a.queue then a.playing,a.queue,a.age=a.queue,nil,0 else a.stuck=true end end end end
 function C.IsSameMotion(o,m) return ACT[o].motion==m end
-function C.PlayMotion(o,m) if BREAK then error("boom") end local a=ACT[o] a.motion=m PLAYED=(PLAYED or 0)+1
+function C.PlayMotion(o,m) if BREAK then error("boom") end local a=ACT[o] a.motion=m a.walk=nil PLAYED=(PLAYED or 0)+1
  local t=a.playing and table_of(o)[a.playing] if t and t[1] and a.age<C.GetPlayLength(t[1]) then a.queue=m else a.playing,a.age,a.queue=m,0,nil end end
 function C.SetPlayRate(o,r) RATE=r end
+-- The guests of the story: their walk is played by its path and is not the motion that the game knows of
+GUESTS={[1157]="npc607_chaoko",[1151]="npc609_tomoo",[1161]="npc651_demi_fiend"} WALKED=0
+function skin(o) local g=GUESTS[tonumber(ACT[o:match("^mesh:(.*)")].class:match("%d+"))] if not g then return "/Game/Design/Character/Devil/dev058/Mesh/SK_dev058.SK_dev058" end
+ local n=g:match("^npc%d+") return "/Game/Design/Character/NPC/"..g.."/Mesh/SK_"..n..".SK_"..n end
+function C.EventPlayMotion(o,path,loop,blend,from) assert(loop==true and from==0) WALKED=WALKED+1 RATE=1 ACT[o].walk=path ACT[o].playing=nil ACT[o].queue=nil end
 function C.SetActorHiddenInGame(o,v) ACT[o].hidden=v end
 function C.K2_SetActorLocationAndRotation(o,at,rot) assert(at.X==at.X) ACT[o].at=V(at) ACT[o].yaw=rot.Yaw end
 function C.K2_DestroyActor(o) if o==BASE then BASE=nil return end assert(ACT[o],"no such object") ACT[o]=nil end
@@ -103,9 +108,9 @@ unreal={internationalization={GetCurrentLanguage=function() return LANGUAGE end}
   FinishSpawningActor=function(k) if k==BASE then return k end MADE=MADE+1 return k end},
  class=function(p) return setmetatable({},{__index=function(_,k) if k=="Get" then return function() return p end end return {on=function(_,f) HOOKS[k]=f end} end}) end,
  data_table_library={GetDataTableRowNames=function() local o={"NewRow","NewRow_8"} for i,c in ipairs(SCRIPT.commands) do o[#o+1]="me_1a2b_"..(c.label or "#"..i) end return o end},
- system={SetBoolPropertyByName=function(o,k,v) PROPS[k]=v end,SetIntPropertyByName=function(o,k,v) assert(o=="runner") PROPS[k]=v end,LoadAsset_Blocking=function(p) return p end,LoadClassAsset_Blocking=function(c) return c end,LineTraceSingle=function(a,b) if a.Z==b.Z then return WALL or (AISLE and math.abs(b.Y)>AISLE) or (AHEAD and b.X>AHEAD) or false,{Location=b} end local g=b.X*SLOPE return not (CLIFF and b.Y>CLIFF) and a.Z>=g and b.Z<=g,{Location={X=b.X,Y=b.Y,Z=g}} end},
+ system={SetBoolPropertyByName=function(o,k,v) PROPS[k]=v end,SetIntPropertyByName=function(o,k,v) assert(o=="runner") PROPS[k]=v end,LoadAsset_Blocking=function(p) return p~=ABSENT and p or nil end,LoadClassAsset_Blocking=function(c) return c end,LineTraceSingle=function(a,b) if a.Z==b.Z then return WALL or (AISLE and math.abs(b.Y)>AISLE) or (AHEAD and b.X>AHEAD) or false,{Location=b} end local g=b.X*SLOPE return not (CLIFF and b.Y>CLIFF) and a.Z>=g and b.Z<=g,{Location={X=b.X,Y=b.Y,Z=g}} end},
  widget=function(d) local w={d=d} UI[#UI+1]=w function w:replace(x) self.d=x end return w end,
- object=setmetatable({get=function(o,n) if n=="MotionTable" then return o end if n:find("^Map%[") then local m,w=n:match("%[(.-)%]%.Animation(%a+)") return table_of(o)[m][w=="Default" and 1 or 2] or "NULL" end if o==MESSAGES then assert(n=="Messages" and BASE,"no such object") return TEXTS end if o=="runner" then return "base" elseif o=="base" then assert(BASE,"no such object") return PROPS[n] end if n=="Mesh" and o=="pawn" then return "mesh:pawn" end if n=="SkeletalMesh" then return "asset" end if n=="Mesh" then return "mesh:"..o elseif n=="CharaParam" then return "param:"..o elseif n=="RelativeScale3D" then return {X=(ACT[o:match("^mesh:(.*)")] or {mesh=1}).mesh} elseif n:find("^m_") then return 1 end assert(n=="CapsuleComponent") return "cap:"..o end,
+ object=setmetatable({get=function(o,n) if n=="SkeletalMesh" then return skin(o) end if n=="MotionTable" then return o end if n:find("^Map%[") then local m,w=n:match("%[(.-)%]%.Animation(%a+)") return table_of(o)[m][w=="Default" and 1 or 2] or "NULL" end if o==MESSAGES then assert(n=="Messages" and BASE,"no such object") return TEXTS end if o=="runner" then return "base" elseif o=="base" then assert(BASE,"no such object") return PROPS[n] end if n=="Mesh" and o=="pawn" then return "mesh:pawn" end if n=="SkeletalMesh" then return "asset" end if n=="Mesh" then return "mesh:"..o elseif n=="CharaParam" then return "param:"..o elseif n=="RelativeScale3D" then return {X=(ACT[o:match("^mesh:(.*)")] or {mesh=1}).mesh} elseif n:find("^m_") then return 1 end assert(n=="CapsuleComponent") return "cap:"..o end,
   call=function(o,f,...) if f:find("Quality$") or f:find("Level$") then return QUALITY end if f:find("^Is.*Enabled$") or f=="GetFullscreenMode" or f=="GetFrameRateLimit" then return 1 end return assert(C[f],f)(o,...) end},
  {__call=function(_,d) assert(d.persistent and d.restore==false)
   WAIT[#WAIT+1]=function() if d.object:find("^texts") then if FAULTY or d.object~=MESSAGES then return end TEXTS=d.set.Messages return end if d.set.ActorList and d.object==BASE then PROPS.ActorList=d.set.ActorList elseif d.set.Tags then if ACT[d.object] then ACT[d.object].tag=d.set.Tags[1] end end end
@@ -530,5 +535,18 @@ run("FACE=0 walk(120,10)")
 ok("Motions: afterwards they follow as usual", "P.X-nth(75).at.X<350 and nth(75).motion=='RUN'")
 run("VIEW='free camera' IGNORE=true tell_us('opened') frames(200) aim(75) tell_us('pressed','next') tell_us('pressed','next') frames(3) BATTLE=true frames(3) a=nth(75) BATTLE=false VIEW=nil IGNORE=false frames(300)")
 ok("Motions: a battle in between makes them disappear, and they idle after it", "a==nil and nth(75).playing=='IDLE01' and not has('error')")
+run("""TABLES={[1151]={IDLE01={nil,"idle"},RUN={nil,"idle"}},[1157]={IDLE01={nil,"idle"}}} IDS[21]=1157 IDS[22]=1151 IDS[23]=1161
+ON=true LOOKING=false VIEW=nil IGNORE=false BATTLE=false PARTY={21,255,255} ACT={} P={X=0,Y=0,Z=41} boot() frames(150) stood=one().walk==nil and one().motion=="IDLE01" walk(400,10)""")
+ok("Guests: one without a motion for running walks, and it stays one walk", "stood and one().walk=='/Game/Design/Character/NPC/npc607_chaoko/Anim/Event/AN_npc607_EVT_v_walk_loop.AN_npc607_EVT_v_walk_loop' and WALKED==1 and RATE==2.2 and P.X-one().at.X<400")
+ok("Guests: the walk is measured once for the log", "has('walk of 1157: made for') and not has('cannot measure')")
+run("frames(120)")
+ok("Guests: stands when the hero stands, at the usual speed", "one().walk==nil and one().motion=='IDLE01' and RATE==1")
+run("walk(200,10) again=one().walk~=nil and WALKED==2 and RATE==2.2 PARTY={22,255,255} ACT={} boot() frames(150) walk(100,10)")
+ok("Guests: walks again. One with standing in place of running walks too", "again and one().walk:find('npc609_tomoo') and not has('motion of')")
+run("PARTY={23,255,255} ACT={} boot() frames(150) walk(100,10)")
+ok("Guests: one with a motion for running runs", "one().walk==nil and one().motion=='RUN'")
+run("ABSENT='/Game/Design/Character/NPC/npc607_chaoko/Anim/Event/AN_npc607_EVT_v_walk_loop.AN_npc607_EVT_v_walk_loop' PARTY={21,255,255} ACT={} boot() frames(150) walk(100,10)")
+ok("Guests: without the walk it follows as before", "one().walk==nil and one().motion=='IDLE01' and has('no motion for walking') and P.X-one().at.X<450")
+
 print("Failed", bad)
 sys.exit(bad > 0)
