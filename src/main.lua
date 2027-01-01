@@ -31,6 +31,12 @@ local waiting                       -- since the hero stopped: { at = where, pat
 local leave = 480                   -- follow again when the hero is this far from where it stopped (cm). Set by the player
 local NEAR = 300 / 480              -- and also this part of it away from the edge of the nearest demon
 local spread = 1                    -- distance while following, set by the player (1 = 100%)
+local effects = true                -- whether they come and go with the light or smoke of their kind. Set by the player
+local quiet = true                  -- whether those that appear only come back (after loading, a battle and so on): without an effect
+local fresh = false                 -- whether the party was read since then
+local here = 0                      -- seconds on the field since a save was loaded
+local turn = 0                      -- seconds until the next of those that wait to appear
+local late = 0                      -- how long some of the party have been missing
 local errors, rest = 0, 0           -- number of unexpected failures, and seconds left to rest
 local fine = 0                      -- seconds they have followed since the last failure. After 60, the failures are forgotten
 
@@ -80,12 +86,15 @@ local function read_party()
     end
     local text = table.concat(ids, " ")
     if text ~= table.concat(party, " ") then log("party: " .. text) end
-    party = ids
+    if effects and enabled and not quiet then for _, id in ipairs(ids) do figure.prepare(id) end end      -- mostly while the menu is still open
+    party, fresh = ids, true
 end
 
 local function drop(why)
     for _, one in ipairs(team) do log(("follower %d gone: %s destroyed=%s"):format(one.id, why, tostring(one:destroy()))) end
+    figure.clear()
     team, trail, pawn, hidden, stage, waiting = {}, nil, nil, nil, nil, nil
+    quiet, fresh = true, false
     talk.forget()
 end
 
@@ -213,9 +222,30 @@ local function start_trail(at)
     for i, place in ipairs(targets()) do put(team[i], place) end
 end
 
+-- Not shown too close to the camera, or while there is no place for it (beside a wall for example).
+-- Without eye (free camera), the camera may come as close as the player likes.
+local function show(one, eye)
+    if not eye then return one:show(one.room) end
+    local d = math.sqrt((eye.X - one.last.X) ^ 2 + (eye.Y - one.last.Y) ^ 2)
+    one:show(one.room and d > math.min(one.radius, 100) + (one.visible and 60 or 100))
+end
+
+-- Lets a demon that left the party go with an effect, where it stood. false if nobody would see it.
+local function part(one, eye, delay)
+    if quiet or not effects or not one.last then return false end
+    local ok, done = pcall(function()
+        show(one, eye)
+        if not one.visible then return false end
+        one:move(one.last, nil, 0, 0)
+        figure.leave(one, delay)
+        return true
+    end)
+    return ok and done
+end
+
 -- Applies changes of the party. Demons that stay are only reordered, missing ones appear one by one.
-local function match_party(seconds)
-    local old, new = {}, {}
+local function match_party(seconds, eye)
+    local old, new, lacking, gone = {}, {}, false, 0
     for i, one in ipairs(team) do old[i] = one end
     local missing, place
     for _, id in ipairs(party) do
@@ -224,26 +254,51 @@ local function match_party(seconds)
         if found then
             new[#new + 1] = old[found]
             old[found] = nil
-        elseif not failed[id] and not missing and percent_of(id) then
-            missing, place = id, #new + 1
+        elseif not failed[id] then
+            lacking = true
+            if not missing and percent_of(id) then missing, place = id, #new + 1 end
         end
     end
-    for _, one in pairs(old) do
-        log(("follower %d gone: not in the party destroyed=%s"):format(one.id, tostring(one:destroy())))
-    end
+    for i = 1, 3 do local one = old[i] if one then
+        if part(one, eye, gone * 0.25) then
+            gone = gone + 1
+            log(("follower %d leaves: not in the party"):format(one.id))
+        else
+            log(("follower %d gone: not in the party destroyed=%s"):format(one.id, tostring(one:destroy())))
+        end
+    end end
     team = new
+    late = lacking and late + seconds or 0
+    if fresh and #party > 0 and not lacking then quiet = false end      -- all are back: who comes now is new
     wait = wait - seconds
+    if gone > 0 then turn = 0.3 end                                     -- the next one is seen when the first has left its place
     if missing and wait <= 0 then
-        wait = 0.3
+        wait = quiet and 0.1 or 0       -- new ones were loaded beforehand. At once, so that the others do not change places twice
         local at = trail:at(0)
         local one, why = figure.spawn(missing, at, call(pawn, "K2_GetActorRotation").Yaw, percent_of(missing) / 100)
         if one then
             table.insert(team, place, one)
             check_room(0, true)
             put(one, targets()[place])
+            one:arrive(effects and not quiet, true)
         else
             failed[missing] = true
             log(("cannot show demon %d: %s"):format(missing, tostring(why)))
+        end
+    end
+end
+
+-- Lets those that are new appear, one after the other if with an effect. First all of them are made,
+-- so that each one appears at the place where it stays: the places depend on how many there are.
+local function welcome(seconds)
+    turn = turn - seconds
+    if late > 0 and late < 2 then return end
+    for i, place in ipairs(targets()) do
+        local one = team[i]
+        if one.coming and one.coming.waits and turn <= 0 then
+            put(one, place)
+            one.coming.due = true
+            turn = one.coming.effect and 0.25 or 0
         end
     end
 end
@@ -261,14 +316,6 @@ local function face(one, at, seconds, exact)
     one.turning = exact or math.abs(turn) > (one.turning and 2 or 20)
     one:move(one.last, one.turning and one.yaw + math.max(-25, math.min(25, turn)) or nil, 0, seconds)
     one:look(pawn)
-end
-
--- Not shown too close to the camera, or while there is no place for it (beside a wall for example).
--- Without eye (free camera), the camera may come as close as the player likes.
-local function show(one, eye)
-    if not eye then return one:show(one.room) end
-    local d = math.sqrt((eye.X - one.last.X) ^ 2 + (eye.Y - one.last.Y) ^ 2)
-    one:show(one.room and d > math.min(one.radius, 100) + (one.visible and 60 or 100))
 end
 
 -- During a talk: the demon turns to the hero, all others stay where they are. Those in front of the camera are hidden.
@@ -342,7 +389,8 @@ local function follow(one, place, eye, seconds)
     elseif not to.air then
         local reach = 25 + math.min(100, math.abs(one.side) + math.max(0, one.s - trail.head))
         local ground = hit({ X = to.X, Y = to.Y, Z = to.Z + reach }, { X = to.X, Y = to.Y, Z = to.Z - reach })
-        one:settle(ground and ground.Z - to.Z or 0, seconds)
+        local lift = ground and ground.Z - to.Z or 0
+        if one.coming and not one.last then one.lift = lift else one:settle(lift, seconds) end
     end
     -- faces where it really goes while moving, and along the trail when standing
     local dx, dy = one.last and to.X - one.last.X or 0, one.last and to.Y - one.last.Y or 0
@@ -488,6 +536,7 @@ local function show_beside(one, at, camera, seconds)
         end
         if not stage or stage.key ~= key then stage = { key = key, at = first, yaw = view + 180 } end
     end
+    one:here()
     one.lift, one.yaw, one.last, one.from, one.home = 0, stage.yaw, nil, nil, nil
     one:look(nil)
     one:move(stage.at, nil, 0, seconds)
@@ -502,18 +551,20 @@ local function follow_all(seconds, free)
     if jump > 800 + 3000 * seconds then             -- teleporting and the like
         log(("jumped %.0f, start again"):format(jump))
         start_trail(at)
+        for _, one in ipairs(team) do one:arrive(false) end
         jump = 0
     elseif not waiting then
         trail:push(at)
     end
     before = at
     if seconds > 0 then pace = pace + (math.min(2000, jump / seconds) - pace) * (1 - math.exp(-10 * seconds)) end
-    match_party(seconds)
+    local camera = unreal.gameplay_statics.GetPlayerCameraManager(0)
+    local eye = not free and call(camera, "GetCameraLocation") or nil
+    match_party(seconds, eye)
     for _, one in ipairs(team) do
         local want = (percent_of(one.id) or one.factor * 100) / 100
         if one.factor ~= want then one:resize(want) end
     end
-    local camera = unreal.gameplay_statics.GetPlayerCameraManager(0)
     local shown = seen and picked
     local on_stage
     for _, one in ipairs(team) do on_stage = on_stage or one.id == shown and one end
@@ -523,9 +574,9 @@ local function follow_all(seconds, free)
         return
     end
     stage = nil
-    local eye = not free and call(camera, "GetCameraLocation") or nil
     watch(at, seconds)
     check_room(seconds)
+    welcome(seconds)
     local goals, layout = targets(), {}
     for i, place in ipairs(goals) do layout[i] = ("%d %.0f %.0f"):format(team[i].id, place.back, place.side) end
     layout = table.concat(layout, ",")
@@ -536,11 +587,17 @@ local function follow_all(seconds, free)
     if free then talk.pause() else talk.look(team, at, call(pawn, "GetActorForwardVector"), pace, seconds) end
     for i, place in ipairs(goals) do
         local one = team[i]
-        if waiting and one.home and one.last then
+        if one.coming and one.coming.effect and not one.coming.waits and one.last then       -- stays where its effect is
+            one.held = true
+            face(one, at, seconds)
+            show(one, eye)
+        elseif waiting and one.home and one.last then
             face(one, at, seconds, talk.holds(one))
             show(one, eye)
         else
+            if one.held then one.held, one.speed = nil, one.speed or 0 end
             follow(one, place, eye, seconds)
+            one:begin()
         end
     end
 end
@@ -556,6 +613,8 @@ end
 
 local function step(player, seconds)
     local partner = talk.poll(seconds)
+    figure.tick(seconds)
+    for _, one in ipairs(team) do one:appear(seconds) end
     if not enabled then
         if #team > 0 then drop("turned off") end
         trail = nil
@@ -588,12 +647,14 @@ local function step(player, seconds)
         talk.pause()
         if hidden ~= why then log("hidden: " .. why) end
         for _, one in ipairs(team) do one:show(false) end
+        figure.clear()
         hidden = why
         return
     end
     if hidden then
         log("back from: " .. hidden)
         hidden = nil
+        for _, one in ipairs(team) do if not (one.coming and one.coming.waits) then one:arrive(false) end end
         read_party()                -- if the party changed in the menu, applies it as soon as that closes
     end
     if not now then return end
@@ -614,6 +675,10 @@ menu, percent_of = require("menu") {
     enable = function(on)
         if enabled == on then return end
         enabled, failed, errors, rest = on, {}, 0, 0
+        if on and here >= 2 then                        -- switched on by the player, not by loading a save
+            quiet = false
+            if effects then for _, id in ipairs(party) do figure.prepare(id) end end
+        end
         log("enabled: " .. tostring(on))
     end,
     form = function(name)
@@ -621,6 +686,7 @@ menu, percent_of = require("menu") {
     end,
     spread = function(percent) if percent then spread = percent / 100 end end,
     leave = function(meters) if meters then leave = meters * 100 end end,
+    effects = function(on) effects = on ~= false end,
     look = function(looking, id) seen, picked = looking, id end,
     talk = talk.enable,
     party = function()
@@ -659,12 +725,12 @@ infinifusion.tick.on(function(frame)
 end)
 
 infinifusion.every(1, function()
-    local ok, why = pcall(function() if on_field() then read_party() end end)
+    local ok, why = pcall(function() if on_field() then here = here + 1; read_party() end end)
     if not ok then log("cannot read the party: " .. tostring(why)) end
 end)
 
 save.loaded.on(function(game)
     drop("a save was loaded")
-    wait = 1
+    wait, here = 1, 0
     log("loaded (" .. tostring(game.start) .. "), left from before: " .. figure.sweep())
 end)

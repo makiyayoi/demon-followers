@@ -29,6 +29,12 @@ local LEAVE = { name = "resume", type = "number", default = 4.8, min = 2, max = 
              ko = "멈추면 악마는 기다리며, 이만큼 멀어지면 다시 따라옵니다\n길게 하면 주변을 돌아다녀도 기다립니다",
              ["zh-Hans"] = "停下后恶魔会原地等待，离开这么远后再次跟随\n数值越大，在附近走动时越不会跟来",
              ["zh-Hant"] = "停下後惡魔會原地等待，離開這麼遠後再次跟隨\n數值越大，在附近走動時越不會跟來" } }
+local EFFECTS = { name = "effects", type = "toggle", default = true, title = "Summon Effects", enabled_by = "enabled",
+    help = { ja = "ついて来始めたときとパーティの入れ替えで、光や煙の演出を出す\nOFF にすると、静かに現れて消える",
+             en = "Light or smoke when demons first join you or you swap the party\nOff: they come and go quietly",
+             ko = "처음 따라올 때와 파티를 교체할 때 빛이나 연기 연출을 표시합니다\n끄면 조용히 나타나고 사라집니다",
+             ["zh-Hans"] = "恶魔开始跟随或更换队伍时，显示光或烟雾的效果\n关闭后会安静地出现和消失",
+             ["zh-Hant"] = "惡魔開始跟隨或更換隊伍時，顯示光或煙霧的效果\n關閉後會安靜地出現和消失" } }
 local TALK_TITLE = { type = "header", title = "Conversation" }
 local TALK = { name = "talk", type = "toggle", default = false, title = "Talk to Demons", enabled_by = "enabled",
     help = { ja = "近くで向き合うと「話す」が出て、会話できる\n話の内容は、悪魔や場所、月などで変わる",
@@ -48,7 +54,7 @@ local SIZE = { ja = "ついて歩くときの大きさ (ナビの大きさとは
                ["zh-Hans"] = "跟随时的大小 (与作为向导时分开设置)\n巨大的恶魔以便于观看的大小作为 100%",
                ["zh-Hant"] = "跟隨時的大小 (與作為嚮導時分開設定)\n巨大的惡魔以便於觀看的大小作為 100%" }
 
--- mod = { enable = function(Enabled) end, form = function(formation) end, spread = function(%) end, leave = function(m) end, talk = function(Talk to Demons) end, look = function(whether the page of sizes is open, id of the selected demon) end,
+-- mod = { enable = function(Enabled) end, form = function(formation) end, spread = function(%) end, leave = function(m) end, effects = function(Summon Effects) end, talk = function(Talk to Demons) end, look = function(whether the page of sizes is open, id of the selected demon) end,
 --         party = function that gives the current party as { id =, name = } in order }
 -- Gives a function to call every frame, and one that gives the size (%) for a demon id (nil until registered).
 return function(mod)
@@ -58,7 +64,7 @@ return function(mod)
 
     -- Registers again for the current party. Values belong to each save. yayoi-mcm also remembers those of demons outside the party.
     local function register(now)
-        local items = { ENABLED, FORMATION, SPREAD, LEAVE, PAGE, TALK_TITLE, TALK }
+        local items = { ENABLED, FORMATION, SPREAD, LEAVE, EFFECTS, PAGE, TALK_TITLE, TALK }
         for _, one in ipairs(now) do
             items[#items + 1] = { name = "size_" .. one.id, type = "number", title = one.name, unit = "%", help = SIZE,
                                   min = 10, max = 500, step = 5, default = 100, page = "sizes" }
@@ -70,6 +76,7 @@ return function(mod)
         mod.form(values.formation)
         mod.spread(values.distance)
         mod.leave(values.resume)
+        mod.effects(values.effects)
         mod.talk(values.talk)
     end
 
@@ -87,6 +94,7 @@ return function(mod)
         elseif name == "formation" then mod.form(value)
         elseif name == "distance" then mod.spread(value)
         elseif name == "resume" then mod.leave(value)
+        elseif name == "effects" then mod.effects(value)
         elseif name == "talk" then mod.talk(value)
         else
             local demon = tonumber(name:match("^size_(%d+)$"))

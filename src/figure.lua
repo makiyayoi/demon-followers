@@ -3,8 +3,11 @@ local TAG = "DemonFollowers"
 local get, call = unreal.object.get, unreal.object.call
 local world = unreal.gameplay_statics
 local cap = require "cap"
+local veil = require "veil"
 
 local M = {}
+local loaded = {}                   -- demons whose figure and effect were loaded beforehand
+local leaving = {}                  -- those that fade out: { one =, age = (below 0 while it still waits), gone = }
 
 local function same(a, b) return math.abs(a - b) < 0.005 end
 local function cube(v) return { X = v, Y = v, Z = v } end
@@ -59,6 +62,16 @@ local function walk_of(actor)
     local ok, there = pcall(unreal.system.LoadAsset_Blocking, path)
     if ok and there then return path end
     infinifusion.log("no motion for walking: " .. path)
+end
+
+-- Loads a demon with its effect, so that nothing stops when it appears.
+function M.prepare(id)
+    if loaded[id] then return end
+    loaded[id] = true
+    pcall(function()
+        local class = smtvv.devil_asset_table.GetDevilAssetClassData(id)
+        if class and unreal.system.LoadClassAsset_Blocking(class) then veil.prepare(class) end
+    end)
 end
 
 -- factor is set by the player. 1 (100%) is the demon's own size or the size that fits the limit (cap.lua), the same as 100% in ADN.
@@ -168,7 +181,65 @@ function Figure:go_on(seconds)
     if now.left <= 0 then self.acting = nil end
 end
 
+-- Not to be seen at first, then there little by little. effect: with the one of its kind. It stands still meanwhile.
+-- waits: until it is its turn (due) and it stands at its place (begin).
+function Figure:arrive(effect, waits)
+    self.coming = { age = 0, long = veil.SOFT, effect = effect, waits = waits }
+    veil.fade(self.actor, 1)
+end
+
+-- To be called when it stands at its place.
+function Figure:begin()
+    local now = self.coming
+    if not now or not now.due then return end
+    if not self.visible then return self:here() end         -- no light where nobody is seen
+    now.waits, now.due = nil, nil
+    if now.effect then now.long = veil.come(self.actor, self.size) end
+end
+
+-- There at once.
+function Figure:here()
+    if not self.coming then return end
+    self.coming = nil
+    veil.fade(self.actor, 0)
+end
+
+-- Every frame, whatever else it does.
+function Figure:appear(seconds)
+    local now = self.coming
+    if not now or now.waits then return end
+    now.age = now.age + seconds
+    if now.age >= now.long then return self:here() end
+    veil.fade(self.actor, 1 - now.age / now.long)
+end
+
+-- Goes with the effect after delay seconds, by itself. It no longer belongs to the others.
+function M.leave(one, delay)
+    one:here()
+    leaving[#leaving + 1] = { one = one, age = -delay }
+end
+
+function M.tick(seconds)
+    for i = #leaving, 1, -1 do
+        local it = leaving[i]
+        it.age = it.age + seconds
+        if it.age >= 0 and not it.gone then it.gone = true; veil.go(it.one.actor, it.one.size) end
+        if it.age >= veil.GO or it.gone and not veil.fade(it.one.actor, it.age / veil.GO) then
+            table.remove(leaving, i)
+            it.one:destroy()
+        end
+    end
+end
+
+-- Those that still fade out are gone at once.
+function M.clear()
+    for _, it in ipairs(leaving) do it.one:destroy() end
+    leaving = {}
+end
+
 function Figure:show(visible)
+    local now = self.coming
+    visible = visible and not (now and now.waits and not now.due)
     if self.visible == visible then return end
     self.visible = visible
     call(self.actor, "SetActorHiddenInGame", not visible)

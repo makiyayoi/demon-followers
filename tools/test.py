@@ -16,7 +16,7 @@ local function hook(n) return {on=function(w,f) HOOK[n]=f end} end
 -- In place of yayoi-mcm. Tells ON, LOOKING, PICK and SHAPE as if they were changed on the screen
 local TOLD ME="makiyayoi.demon-followers"
 local function MCM(id) assert(id=="makiyayoi.yayoi-mcm") return {send=function(c,m) assert(m.from==ME) if c=="makiyayoi.demon-nicknames" then ASKED[#ASKED+1]=m return end assert(c=="makiyayoi.field-free-camera") MAIL[#MAIL+1]=m end,message={on=function(_,f) HEAR[#HEAR+1]=f end},changed={on=function(_,f) CHANGED=f end},viewing={on=function(_,f) VIEWING=f end},
- register=function(i,t) assert(i==ME) REG=t local o={enabled=ON,formation=SHAPE,talk=TALK,distance=SPREAD,resume=RESUME} for _,x in ipairs(t.items) do if x.page then assert(x.default==100 and not x.value and not x.store) o[x.name]=KEPT[x.name] or 100 end end return o end} end
+ register=function(i,t) assert(i==ME) REG=t local o={enabled=ON,formation=SHAPE,talk=TALK,distance=SPREAD,resume=RESUME,effects=EFFECTS} for _,x in ipairs(t.items) do if x.page then assert(x.default==100 and not x.value and not x.store) o[x.name]=KEPT[x.name] or 100 end end return o end} end
 HEAR={} ASKED={} function MESSAGE(e) for _,f in ipairs(HEAR) do f(e) end end
 MAIL={} function tell_us(event,action,to) MESSAGE({arguments={"makiyayoi.field-free-camera",{event=event,to=to or ME,action=action}}}) end      -- the messages of the free camera
 KEPT={}                             -- the sizes that yayoi-mcm remembers for each save
@@ -28,7 +28,7 @@ local function tell() if not REG then return end
 infinifusion={null="NULL",log=function(...) local t={...} for i=1,#t do t[i]=tostring(t[i]) end LOG[#LOG+1]=table.concat(t," ") end,
  tick={on=function(f) TICK=f end},every=function(_,f) EVERY=f end,mod=MCM,
  save={get=function(k) return S[k] end,set=function(k,v) S[k]=v end,loaded={on=function(f) LOADED=f end}}}
-TALK=false SPREAD=100 RESUME=4.8 S={} ON=true LOOKING=false PICK=0 SHAPE='column' IGNORE=false
+EFFECTS=true TALK=false SPREAD=100 RESUME=4.8 S={} ON=true LOOKING=false PICK=0 SHAPE='column' IGNORE=false
 smtvv={devil_data={GetDevilName=function(i) return 'N'..i end},map_data={GetMapID=function() return MAP end},external_reference={BPL_IsBattleExcuting=function() return BATTLE end},camp={IsCampOpen=function() return CAMP end},
  event_script=function(d) SCRIPT=d end,battle={finish={on=function(_,f) FINISH=f end}},common={GetMapCommon=function() return "common" end},
  game_data={GetMoonAge=function() return MOON end},
@@ -62,7 +62,7 @@ local MAN={{"root",0,0,0},{"b_pelvis",0,0,90},{"b_spine",0,0,120},{"b_head",0,0,
 SKEL={}
 local function bones(o) return SKEL[tonumber(ACT[o:match("^mesh:(.*)")].class:match("%d+"))] or MAN end
 function C.GetNumBones(o) return #bones(o) end function C.GetBoneName(o,i) return bones(o)[i+1][1] end
-function C.GetSocketLocation(o,n) local s=ACT[o:match("^mesh:(.*)")].scale local b=C.K2_GetComponentLocation(o) for _,x in ipairs(bones(o)) do if x[1]==n then return {X=b.X+x[2]*s,Y=b.Y+x[3]*s,Z=b.Z+x[4]*s} end end error(n) end
+function C.GetSocketLocation(o,n) if n=="EFF_Null" then return C.K2_GetComponentLocation(o) end local s=ACT[o:match("^mesh:(.*)")].scale local b=C.K2_GetComponentLocation(o) for _,x in ipairs(bones(o)) do if x[1]==n then return {X=b.X+x[2]*s,Y=b.Y+x[3]*s,Z=b.Z+x[4]*s} end end error(n) end
 function C.GetImportedBounds(o) return {Origin={X=0,Y=0,Z=250},BoxExtent={X=70,Y=70,Z=270}} end
 function C.K2_GetComponentLocation(o) local m=o:match("^mesh:(.*)") if m then local v=V(ACT[m] and ACT[m].at or P) v.Z=v.Z+MESHZ*(ACT[m] and ACT[m].scale or 1) return v end return C.K2_GetActorLocation(o:match("^cap:(.*)")) end
 function C.GetScaledCapsuleHalfHeight(o) return o=="cap:pawn" and 100 or 60 end
@@ -96,22 +96,28 @@ GUESTS={[1157]="npc607_chaoko",[1151]="npc609_tomoo",[1161]="npc651_demi_fiend"}
 function skin(o) local g=GUESTS[tonumber(ACT[o:match("^mesh:(.*)")].class:match("%d+"))] if not g then return "/Game/Design/Character/Devil/dev058/Mesh/SK_dev058.SK_dev058" end
  local n=g:match("^npc%d+") return "/Game/Design/Character/NPC/"..g.."/Mesh/SK_"..n..".SK_"..n end
 function C.EventPlayMotion(o,path,loop,blend,from) assert(loop==true and from==0) WALKED=WALKED+1 RATE=1 ACT[o].walk=path ACT[o].playing=nil ACT[o].queue=nil end
+-- The fading (gone: 0 = there, 1 = not to be seen) and the effects: SHOWN has { name, place, size, speed, when }
+SHOWN={} SOUNDS={} KIND={} NOFADE=false
+function C.SetScalarParam(o,names,v) if NOFADE then error("no such function") end assert(names[1]=="[S] State_Dead" and v>=0 and v<=1) assert(ACT[o],"no such object").gone=v end
+function effect(n) local c,x=0 for _,e in ipairs(SHOWN) do if e.name:find(n) then c=c+1 x=x or e end end return c,x end
+function seen_well() for _,a in pairs(ACT) do if a.hidden or (a.gone or 0)~=0 then return false end end return true end
 function C.SetActorHiddenInGame(o,v) ACT[o].hidden=v end
 function C.K2_SetActorLocationAndRotation(o,at,rot) assert(at.X==at.X) ACT[o].at=V(at) ACT[o].yaw=rot.Yaw end
 function C.K2_DestroyActor(o) if o==BASE then BASE=nil return end assert(ACT[o],"no such object") ACT[o]=nil end
 function C.GetCameraLocation() return EYE end function C.GetCameraRotation() return {Yaw=0} end
 function C.GetScreenResolution() return {X=1920,Y=1080} end
-unreal={internationalization={GetCurrentLanguage=function() return LANGUAGE end},gameplay_statics={GetPlayerController=function() return "pc" end,IsGamePaused=function() return false end,GetPlayerCameraManager=function() return "cam" end,
+unreal={atom_statics={SpawnSound2D=function(p) SOUNDS[#SOUNDS+1]=p end},internationalization={GetCurrentLanguage=function() return LANGUAGE end},gameplay_statics={GetPlayerController=function() return "pc" end,IsGamePaused=function() return false end,GetPlayerCameraManager=function() return "cam" end,
   SpawnObject=function(c,o) assert(c=="/Script/Project.ScriptMessageAsset" and o==BASE) SPAWNED=(SPAWNED or 0)+1 MESSAGES="texts"..SPAWNED TEXTS={} return MESSAGES end,
+  SpawnEmitterAtLocation=function(p,at,_,size) SHOWN[#SHOWN+1]={name=p,at=at,size=size.X,when=T} return SHOWN[#SHOWN] end,
   GetAllActorsOfClass=function() local o={} for k in pairs(ACT) do o[#o+1]=k end return o end,
   GetAllActorsWithTag=function(t) local o={} for k,a in pairs(ACT) do if a.tag==t then o[#o+1]=k end end return o end,
   BeginDeferredActorSpawnFromClass=function(c,t,h) assert(h=="AlwaysSpawn") for k in pairs(t.Translation) do assert(k=='X' or k=='Y' or k=='Z',"there is no "..k) end if c:find("EventScriptBase") then assert(not BASE) BASE="base" PROPS={} return BASE end N=N+1 local k="a"..N ACT[k]={mesh=1,scale=t.Scale3D.X,at=V(t.Translation),collide=true,class=c} return k end,
   FinishSpawningActor=function(k) if k==BASE then return k end MADE=MADE+1 return k end},
  class=function(p) return setmetatable({},{__index=function(_,k) if k=="Get" then return function() return p end end return {on=function(_,f) HOOKS[k]=f end} end}) end,
  data_table_library={GetDataTableRowNames=function() local o={"NewRow","NewRow_8"} for i,c in ipairs(SCRIPT.commands) do o[#o+1]="me_1a2b_"..(c.label or "#"..i) end return o end},
- system={SetBoolPropertyByName=function(o,k,v) PROPS[k]=v end,SetIntPropertyByName=function(o,k,v) assert(o=="runner") PROPS[k]=v end,LoadAsset_Blocking=function(p) return p~=ABSENT and p or nil end,LoadClassAsset_Blocking=function(c) return c end,LineTraceSingle=function(a,b) if a.Z==b.Z then return WALL or (AISLE and math.abs(b.Y)>AISLE) or (AHEAD and b.X>AHEAD) or false,{Location=b} end local g=b.X*SLOPE return not (CLIFF and b.Y>CLIFF) and a.Z>=g and b.Z<=g,{Location={X=b.X,Y=b.Y,Z=g}} end},
+ system={SetFloatPropertyByName=function(o,k,v) assert(k=="CustomTimeDilation") o.speed=v end,SetBoolPropertyByName=function(o,k,v) PROPS[k]=v end,SetIntPropertyByName=function(o,k,v) assert(o=="runner") PROPS[k]=v end,LoadAsset_Blocking=function(p) return p~=ABSENT and p or nil end,LoadClassAsset_Blocking=function(c) return c end,LineTraceSingle=function(a,b) if a.Z==b.Z then return WALL or (AISLE and math.abs(b.Y)>AISLE) or (AHEAD and b.X>AHEAD) or false,{Location=b} end local g=b.X*SLOPE return not (CLIFF and b.Y>CLIFF) and a.Z>=g and b.Z<=g,{Location={X=b.X,Y=b.Y,Z=g}} end},
  widget=function(d) local w={d=d} UI[#UI+1]=w function w:replace(x) self.d=x end return w end,
- object=setmetatable({get=function(o,n) if n=="SkeletalMesh" then return skin(o) end if n=="MotionTable" then return o end if n:find("^Map%[") then local m,w=n:match("%[(.-)%]%.Animation(%a+)") return table_of(o)[m][w=="Default" and 1 or 2] or "NULL" end if o==MESSAGES then assert(n=="Messages" and BASE,"no such object") return TEXTS end if o=="runner" then return "base" elseif o=="base" then assert(BASE,"no such object") return PROPS[n] end if n=="Mesh" and o=="pawn" then return "mesh:pawn" end if n=="SkeletalMesh" then return "asset" end if n=="Mesh" then return "mesh:"..o elseif n=="CharaParam" then return "param:"..o elseif n=="RelativeScale3D" then return {X=(ACT[o:match("^mesh:(.*)")] or {mesh=1}).mesh} elseif n:find("^m_") then return 1 end assert(n=="CapsuleComponent") return "cap:"..o end,
+ object=setmetatable({get=function(o,n) if n=="SkeletalMesh" then return skin(o) end if n=="MotionTable" then return o end if n:find("^Map%[") then local m,w=n:match("%[(.-)%]%.Animation(%a+)") return table_of(o)[m][w=="Default" and 1 or 2] or "NULL" end if o==MESSAGES then assert(n=="Messages" and BASE,"no such object") return TEXTS end if o=="runner" then return "base" elseif o=="base" then assert(BASE,"no such object") return PROPS[n] end if n=="Mesh" and o=="pawn" then return "mesh:pawn" end if n=="SkeletalMesh" then return "asset" end if n=="Mesh" then return "mesh:"..o elseif n=="m_SpawnPerformance" then return KIND[tonumber((ACT[o] and ACT[o].class or o):match("%d+"))] or error("none") elseif n=="CharaParam" then return "param:"..o elseif n=="RelativeScale3D" then return {X=(ACT[o:match("^mesh:(.*)")] or {mesh=1}).mesh} elseif n:find("^m_") then return 1 end assert(n=="CapsuleComponent") return "cap:"..o end,
   call=function(o,f,...) if f:find("Quality$") or f:find("Level$") then return QUALITY end if f:find("^Is.*Enabled$") or f=="GetFullscreenMode" or f=="GetFrameRateLimit" then return 1 end return assert(C[f],f)(o,...) end},
  {__call=function(_,d) assert(d.persistent and d.restore==false)
   WAIT[#WAIT+1]=function() if d.object:find("^texts") then if FAULTY or d.object~=MESSAGES then return end TEXTS=d.set.Messages return end if d.set.ActorList and d.object==BASE then PROPS.ActorList=d.set.ActorList elseif d.set.Tags then if ACT[d.object] then ACT[d.object].tag=d.set.Tags[1] end end end
@@ -358,7 +364,7 @@ ok("Turning it on lines up 3 demons in the fan", "select(2,one())==3 and SHAPES.
 run("P=nil frames(2000) P={X=0,Y=0,Z=41}")
 ok("After repeated unexpected errors it stops at the third", "has('error 3') and not has('error 4')")
 # another party after a long walk, when the beginning of the trail is gone
-run("SPREAD=100 RESUME=4.8 form('fan') walk(600,10) kept=nth(75) PARTY={8,7,5} stayed=true for _=1,90 do frame() stayed=stayed and nth(75)==kept end")
+run("SPREAD=100 RESUME=4.8 form('fan') walk(600,10) kept=nth(75) PARTY={8,7,5} stayed=true for _=1,120 do frame() stayed=stayed and nth(75)==kept end")
 ok("After a long walk, a new demon appears at once and the others stay", "nth(1042) and not nth(1042).hidden and not nth(44) and stayed and not has('error')")
 run("form('fan') for _=1,4 do local p=P P=nil frame() P=p frames(4500) end")
 ok("Unexpected errors far apart do not add up", "has('error 1') and not has('error 2') and select(2,one())==3")
@@ -381,7 +387,7 @@ long = [t[k] for t in lines.values() for k in LANGS if not t[k] or t[k].count("\
 print(*long, sep="\n")
 ok("Talk: every line is in 5 languages, with up to 2 rows of 24 wide characters. Other languages get English", "true" if not long and len(lines) > 500 else "false")
 run("TALK=false BASE=nil form('fan') to(75) frames(200)")
-ok("Talk: nothing appears while the setting is off", "BASE==nil and WINDOW==nil and REG.items[6].type=='header' and REG.items[7].name=='talk' and REG.items[7].default==false")
+ok("Talk: nothing appears while the setting is off", "BASE==nil and WINDOW==nil and REG.items[7].type=='header' and REG.items[8].name=='talk' and REG.items[8].default==false")
 # the two others in the party are demons of mods here, as nearly every demon of the game can talk
 run("IDS[5]=1058 IDS[6]=1044")
 run("form2({5,6,255}) to(1058) frames(200)")
@@ -553,6 +559,52 @@ run("PARTY={23,255,255} ACT={} boot() frames(150) walk(100,10)")
 ok("Guests: one with a motion for running runs", "one().walk==nil and one().motion=='RUN'")
 run("ABSENT='/Game/Design/Character/NPC/npc607_chaoko/Anim/Event/AN_npc607_EVT_v_walk_loop.AN_npc607_EVT_v_walk_loop' PARTY={21,255,255} ACT={} boot() frames(150) walk(100,10)")
 ok("Guests: without the walk it follows as before", "one().walk==nil and one().motion=='IDLE01' and has('no motion for walking') and P.X-one().at.X<450")
+
+# coming and going
+run(r"""KIND={[75]="DEVIL_PERFORMANCE_GODDESS_SPAWN",[44]="DEVIL_PERFORMANCE_FLIGHT_SPAWN",[58]="DEVIL_PERFORMANCE_ARORPHOUS_SPAWN"}
+TABLES={} IDS[21]=nil ABSENT=nil SHAPE='fan' FACE=0 TALK=false BASE=nil WINDOW=nil VIEW=nil IGNORE=false
+function clean() SHOWN={} SOUNDS={} end
+function begin(on,party) KEPT={} S={} ACT={} clean() PARTY=party or {8,6,5} P={X=0,Y=0,Z=41} EYE={X=-5000,Y=0,Z=0} ON=on boot() frames(200) end
+function swap(party,between) CAMP=true frames(70) PARTY=party frames(70) clean() if between then between() end CAMP=false end
+begin(false) IGNORE=true frames(20) ON=true frames(20) a=MADE IGNORE=false for _=1,60 do if MADE>a then break end frame() end""")
+ok("Effects: after Enabled is switched on, nothing is seen of a demon before its turn", "#SHOWN==0 and select(2,one())==1 and one().hidden and one().gone==1")
+run("""places={} moved=0 for i=1,150 do frame() for k,a in pairs(ACT) do if not a.hidden then
+ if places[k] then moved=math.max(moved,math.abs(a.at.X-places[k].X)+math.abs(a.at.Y-places[k].Y)) else places[k]={X=a.at.X,Y=a.at.Y} if math.abs(sole(a))>0.1 then moved=999 end end end end end""")
+ok("Effects: all 3 come with that of their kind, one after the other", "#SHOWN==3 and #SOUNDS==3 and SHOWN[1].name:find('cm_208_000') and SHOWN[2].name:find('cm_203_000') and SHOWN[3].name:find('cm_201_000') and SHOWN[2].when-SHOWN[1].when>=14 and SHOWN[2].when-SHOWN[1].when<=17 and SHOWN[3].when-SHOWN[2].when>=14")
+ok("Effects: they appear at the place where they stay, with the feet on the ground", "moved<3 and SHAPES.fan()")
+ok("Effects: at the end they are all there", "seen_well() and select(2,one())==3")
+run("clean() swap({8,7,5}) old=nth(44) at=nth(75).at frames(2) still=true for _=1,3 do frame() still=still and nth(75).at.Y==at.Y and nth(75).motion=='IDLE01' end")
+ok("Swap: the old one goes where it stood, with the effect of returning", "select(1,effect('cm_200_002'))==1 and nth(44) and not nth(44).hidden and nth(1042).hidden and still")
+run("frames(10) a=nth(44) and nth(44).gone b=nth(75).hidden frames(180)")
+ok("Swap: it fades and is removed, and only the new one comes with an effect. Unknown kinds have the plain one", "a>0 and a<1 and not b and not nth(44) and #SHOWN==2 and SHOWN[2].name:find('cm_214_000') and SHOWN[2].when-SHOWN[1].when>=16 and seen_well()")
+run("swap({6,255,255}) frames(200)")
+ok("Swap of all: three go and one comes", "select(1,effect('cm_200_002'))==3 and select(1,effect('cm_203_000'))==1 and #SHOWN==4 and select(2,one())==1 and seen_well()")
+run("swap({8,6,5}) frames(200) swap({5,6,8}) frames(200)")
+ok("New order: no effect", "#SHOWN==0 and seen_well()")
+for name, a, b in (("battle", "BATTLE=true frames(5)", "BATTLE=false"), ("map", "MAP=10 frames(5)", "MAP=62"), ("menu", "CAMP=true frames(5)", "CAMP=false"), ("loading", "LOADED({start='load'})", ""), ("jump", "P.X=P.X+50000", "")):
+    run(f"clean() {a} {b} half=false for i=1,240 do frame() for _,x in pairs(ACT) do if x.gone and x.gone>0 and x.gone<1 then half=true end end end")
+    ok(f"After a {name}: they fade in without an effect", "#SHOWN==0 and #SOUNDS==0 and half and select(2,one())==3 and seen_well()")
+run("BATTLE=true frames(5) PARTY={8,7,5} BATTLE=false clean() frames(240)")
+ok("A swap during a battle: no effect", "#SHOWN==0 and nth(1042) and seen_well()")
+run("begin(true)")
+ok("With Enabled on in the save, they come back without an effect", "#SHOWN==0 and select(2,one())==3 and seen_well()")
+run("begin(false) LOADED({start='load'}) ON=true frames(240)")
+ok("Loading a save with Enabled on: no effect", "#SHOWN==0 and select(2,one())==3 and seen_well()")
+run("begin(true) clean() swap({6,7,5}) frames(50) n=#SHOWN walk(120,10) frames(240)")
+ok("Running off in the middle: back in formation", "#SHOWN==2 and seen_well() and P.X-nth(1042).at.X<400 and nth(1042).motion=='IDLE01'")
+run("swap({8,6,5}) frames(33) CAMP=true frames(3) a=select(2,one()) CAMP=false frames(240)")
+ok("Menu in the middle of a swap: nothing is left behind", "select(2,one())==3 and seen_well()")
+run("swap({8,7,5}) frames(5) BATTLE=true frames(2) a=select(2,one()) BATTLE=false frames(240)")
+ok("Battle in the middle of a swap: the leaving one is gone at once", "a==0 and select(2,one())==3 and seen_well()")
+run("EFFECTS=false set('effects',false) swap({8,6,5}) frames(1) a=nth(1042) frames(200)")
+ok("Summon Effects off: no light and no sound, they still fade in", "#SHOWN==0 and #SOUNDS==0 and a==nil and seen_well() and select(2,one())==3")
+run("EFFECTS=true set('effects',true) NOFADE=true swap({8,7,5}) frames(240) NOFADE=false")
+ok("A demon that cannot fade comes and goes all the same", "select(2,one())==3 and nth(1042) and not nth(1042).hidden and not has('error')")
+run("begin(true) set('size_44',200) CAMP=true frames(30) CAMP=false frames(60) swap({8,255,5}) frames(200) swap({8,6,5}) frames(200)")
+ok("The effect is as large as the demon", "select(2,effect('cm_203_000')).size==2")
+run("WALL=true begin(false) ON=true frames(200) a=#SHOWN WALL=false walk(120,10) frames(200)")
+ok("Beside a wall: no light where nobody is seen, and they are there later", "a==0 and seen_well()")
+ok("Effects: no errors", "not has('error 1')")
 
 print("Failed", bad)
 sys.exit(bad > 0)
