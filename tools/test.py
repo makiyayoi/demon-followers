@@ -43,7 +43,9 @@ function C.GetViewTarget() return VIEW or "pawn" end
 function C.ActorHasTag(o,t) return o=="free camera" and t=="FieldFreeCamera" end      -- the camera of the mod Field Free Camera
 function C.WasInputKeyJustPressed(_,k) return k==KEY end
 function C.IsProjectActionInputIgnored() return IGNORE end C.IsProjectMoveInputIgnored=C.IsProjectActionInputIgnored
-function C.K2_GetActorLocation(o) if o=="pawn" then return V(P) end return V(assert(ACT[o],"no such object").at) end
+LEYLINES={} LEY={} FADE="E_UI_FADE_STATE::0" function C.GetFadeState(o) assert(o=="/Script/Project.Default__UIFade") return assert(FADE,"no fade") end
+function leyline(x) LEYLINES[#LEYLINES+1]="ley"..x LEY["ley"..x]={X=x,Y=0,Z=0} end
+function C.K2_GetActorLocation(o) if LEY[o] then return LEY[o] end if o=="pawn" then return V(P) end return V(assert(ACT[o],"no such object").at) end
 function C.K2_GetActorRotation() return {Yaw=0,Pitch=0,Roll=0} end
 function C.GetActorForwardVector(o) local a=o=="pawn" and math.rad(FACE) or 0 return {X=math.cos(a),Y=math.sin(a),Z=0} end
 -- The game's parts for a talk. The script begins with the row in Step, right after Update was called
@@ -109,7 +111,7 @@ function C.GetScreenResolution() return {X=1920,Y=1080} end
 unreal={atom_statics={SpawnSound2D=function(p) SOUNDS[#SOUNDS+1]=p end},internationalization={GetCurrentLanguage=function() return LANGUAGE end},gameplay_statics={GetPlayerController=function() return "pc" end,IsGamePaused=function() return false end,GetPlayerCameraManager=function() return "cam" end,
   SpawnObject=function(c,o) assert(c=="/Script/Project.ScriptMessageAsset" and o==BASE) SPAWNED=(SPAWNED or 0)+1 MESSAGES="texts"..SPAWNED TEXTS={} return MESSAGES end,
   SpawnEmitterAtLocation=function(p,at,_,size) SHOWN[#SHOWN+1]={name=p,at=at,size=size.X,when=T} return SHOWN[#SHOWN] end,
-  GetAllActorsOfClass=function() local o={} for k in pairs(ACT) do o[#o+1]=k end return o end,
+  GetAllActorsOfClass=function(c) if c:find("Ryuketsu") then return LEYLINES end local o={} for k in pairs(ACT) do o[#o+1]=k end return o end,
   GetAllActorsWithTag=function(t) local o={} for k,a in pairs(ACT) do if a.tag==t then o[#o+1]=k end end return o end,
   BeginDeferredActorSpawnFromClass=function(c,t,h) assert(h=="AlwaysSpawn") for k in pairs(t.Translation) do assert(k=='X' or k=='Y' or k=='Z',"there is no "..k) end if c:find("EventScriptBase") then assert(not BASE) BASE="base" PROPS={} return BASE end N=N+1 local k="a"..N ACT[k]={mesh=1,scale=t.Scale3D.X,at=V(t.Translation),collide=true,class=c} return k end,
   FinishSpawningActor=function(k) if k==BASE then return k end MADE=MADE+1 return k end},
@@ -615,6 +617,47 @@ run("begin(true) set('size_44',200) CAMP=true frames(30) CAMP=false frames(60) s
 ok("The effect is as large as the demon", "select(2,effect('cm_203_000')).size==2")
 run("WALL=true begin(false) ON=true frames(200) a=#SHOWN WALL=false walk(120,10) frames(200)")
 ok("Beside a wall: no light where nobody is seen, and they are there later", "a==0 and seen_well()")
+# by leyline. The hero comes 4 m beside it
+run("""leyline(0) leyline(90000) leyline(200000) LIGHT=0
+function leave() IGNORE=true frames(30) end
+function come(n) IGNORE=false clean() frames(n or 240) end
+function fly(x,n) leave() P.X=x+400 frames(30) come(n) end
+begin(true) fly(90000)""")
+ok("Leyline on the same map: all 3 come with an effect, one after the other, in formation", "#SHOWN==3 and #SOUNDS==3 and SHOWN[2].when-SHOWN[1].when>=14 and select(2,one())==3 and seen_well() and SHAPES.fan() and math.abs(SHOWN[1].at.X-P.X)<1000")
+run("FADE='E_UI_FADE_STATE::2' fly(200000,90) a=#SHOWN n=0 for _,x in pairs(ACT) do if not x.hidden then n=n+1 end end FADE='E_UI_FADE_STATE::0' frames(150)")
+ok("They wait until the picture is bright", "a==0 and n==0 and #SHOWN==3 and seen_well()")
+run("FADE='E_UI_FADE_STATE::2' fly(0,300) FADE='E_UI_FADE_STATE::0' frames(61)")
+ok("But not for more than 3 seconds", "#SHOWN==3 and seen_well()")
+run("a=FADE FADE=nil fly(90000) FADE=a")
+ok("Without an answer about the picture they come after a second", "#SHOWN==3 and seen_well() and not has('error 1')")
+run("fly(150000) a=#SHOWN walk(20,10) fly(90000) b=#SHOWN fly(0)")
+ok("Into the Demon Haunt and back to the same leyline: no effect. The next journey has one", "a==0 and b==0 and #SHOWN==3 and seen_well()")
+run("fly(0)")
+ok("Put back to the same place: no effect", "#SHOWN==0 and seen_well()")
+run("leave() P.X=90400 MAP=10 frames(20) MAP=63 frames(20) come()")
+ok("Leyline to another map: all 3 with an effect", "#SHOWN==3 and #SOUNDS==3 and select(2,one())==3 and seen_well() and SHAPES.fan()")
+run("leave() MAP=10 frames(20) MAP=62 frames(20) come(5) walk(50,20) frames(200)")
+ok("Running off at once after a journey: still with an effect", "#SHOWN==3 and seen_well()")
+run("leave() MAP=10 frames(20) P.X=50000 MAP=63 frames(20) come()")
+ok("Another map, not by leyline: no effect", "#SHOWN==0 and select(2,one())==3 and seen_well()")
+run("fly(0) leave() MAP=10 frames(20) MAP=63 come()")
+ok("Away for a scene and back at the same place: no effect", "#SHOWN==0 and select(2,one())==3 and seen_well()")
+run("BATTLE=true frames(60) BATTLE=false come()")
+ok("After a battle beside a leyline: no effect", "#SHOWN==0 and seen_well()")
+run("leave() MAP=10 frames(10) BATTLE=true frames(60) BATTLE=false MAP=63 P.X=200400 come()")
+ok("After a battle that puts the hero to another leyline: no effect", "#SHOWN==0 and seen_well()")
+run("CAMP=true frames(60) CAMP=false come()")
+ok("After a menu beside a leyline: no effect", "#SHOWN==0 and seen_well()")
+run("MAP=10 frames(10) LOADED({start='load'}) MAP=62 P.X=400 come()")
+ok("After loading beside a leyline: no effect", "#SHOWN==0 and select(2,one())==3 and seen_well()")
+run("leave() MAP=10 frames(10) MAP=63 IGNORE=false frames(70) CAMP=true frames(10) CAMP=false clean() frames(240) a=seen_well() swap({8,6,5}) frames(200)")
+ok("A menu just after a journey: nothing is left hidden", "a and seen_well() and select(2,one())==3")
+run("leave() P.X=90400 IGNORE=false frames(5) BATTLE=true frames(30) BATTLE=false come()")
+ok("A battle just after a journey: no effect", "#SHOWN==0 and seen_well() and select(2,one())==3")
+run("EFFECTS=false set('effects',false) fly(0) a=#SHOWN leave() MAP=62 P.X=90400 MAP=10 frames(9) MAP=62 come() b=#SHOWN EFFECTS=true set('effects',true)")
+ok("Summon Effects off: journeys have none", "a==0 and b==0 and seen_well() and select(2,one())==3")
+run("LEYLINES=nil fly(0)")
+ok("Leylines that cannot be read: no effect, no error", "#SHOWN==0 and seen_well() and not has('error 1')")
 ok("Effects: no errors", "not has('error 1')")
 
 print("Failed", bad)

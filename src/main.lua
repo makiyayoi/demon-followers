@@ -6,6 +6,7 @@ local figure = require "figure"
 local formation = require "formation"
 local motions = require "motions"
 local talk = require "talk"
+local travel = require "travel"
 local call = unreal.object.call
 local log = infinifusion.log
 local save = infinifusion.save
@@ -37,6 +38,12 @@ local fresh = false                 -- whether the party was read since then
 local here = 0                      -- seconds on the field since a save was loaded
 local turn = 0                      -- seconds until the next of those that wait to appear
 local late = 0                      -- how long some of the party have been missing
+local away                          -- the hero went off the map, not into a battle: { map =, at = } where it was. nil otherwise
+local aside                         -- where the hero was before it was put to a place without a leyline on the same map (the Demon Haunt)
+local home                          -- the map of the trail
+local moved = false                 -- whether the hero came by leyline: then they come with an effect although they only come back
+local dim                           -- seconds they have waited for the picture to be bright after that. nil otherwise
+local look_again = 0                -- seconds until the next look for a leyline
 local fought, known                 -- the map of the battle that made them go, and the height of the hero's feet before it. nil otherwise
 local errors, rest = 0, 0           -- number of unexpected failures, and seconds left to rest
 local fine = 0                      -- seconds they have followed since the last failure. After 60, the failures are forgotten
@@ -90,7 +97,7 @@ local function read_party()
     end
     local text = table.concat(ids, " ")
     if text ~= table.concat(party, " ") then log("party: " .. text) end
-    if effects and enabled and not quiet then for _, id in ipairs(ids) do figure.prepare(id) end end      -- mostly while the menu is still open
+    if effects and enabled and (moved or not quiet) then for _, id in ipairs(ids) do figure.prepare(id) end end      -- mostly while the menu is still open
     party, fresh = ids, true
 end
 
@@ -98,7 +105,7 @@ local function drop(why)
     for _, one in ipairs(team) do log(("follower %d gone: %s destroyed=%s"):format(one.id, why, tostring(one:destroy()))) end
     figure.clear()
     team, trail, pawn, hidden, stage, waiting = {}, nil, nil, nil, nil, nil
-    quiet, fresh = true, false
+    quiet, fresh, moved, dim, away, aside = true, false, false, nil, nil, nil
     talk.forget()
 end
 
@@ -273,7 +280,7 @@ local function match_party(seconds, eye)
     end end
     team = new
     late = lacking and late + seconds or 0
-    if fresh and #party > 0 and not lacking then quiet, known = false, nil end      -- all are back: who comes now is new
+    if fresh and #party > 0 and not lacking then quiet, known, moved = false, nil, false end      -- all are back: who comes now is new
     wait = wait - seconds
     if gone > 0 then turn = 0.3 end                                     -- the next one is seen when the first has left its place
     if missing and wait <= 0 then
@@ -284,7 +291,7 @@ local function match_party(seconds, eye)
             table.insert(team, place, one)
             check_room(0, true)
             put(one, targets()[place])
-            one:arrive(effects and not quiet, true)
+            one:arrive(effects and (moved or not quiet), true)
         else
             failed[missing] = true
             log(("cannot show demon %d: %s"):format(missing, tostring(why)))
@@ -297,6 +304,12 @@ end
 local function welcome(seconds)
     turn = turn - seconds
     if late > 0 and late < 2 then return end
+    if dim then
+        dim = dim + seconds
+        if not travel.bright(dim) then return end
+        log(("the picture is bright after %.1f s"):format(dim))
+        dim = nil
+    end
     for i, place in ipairs(targets()) do
         local one = team[i]
         if one.coming and one.coming.waits and turn <= 0 then
@@ -554,8 +567,14 @@ local function follow_all(seconds, free)
     local jump = math.sqrt((at.X - last.X) ^ 2 + (at.Y - last.Y) ^ 2 + (at.Z - last.Z) ^ 2)
     if jump > 800 + 3000 * seconds then             -- teleporting and the like
         log(("jumped %.0f, start again"):format(jump))
+        local left = aside or last
+        local journey, there, far = travel.arrived(at, left)
+        log(("leyline %.0f cm away, journey: %s"):format(far or -1, tostring(journey)))
+        aside = not there and left or nil
         start_trail(at)
-        for _, one in ipairs(team) do one:arrive(false) end
+        journey = journey and effects
+        if journey then dim = 0 end
+        for _, one in ipairs(team) do one:arrive(journey, journey) end
         jump = 0
     elseif not waiting then
         trail:push(at)
@@ -621,14 +640,17 @@ local function step(player, seconds)
     for _, one in ipairs(team) do one:appear(seconds) end
     if not enabled then
         if #team > 0 then drop("turned off") end
-        trail = nil
+        trail, away = nil, nil
         return
     end
     if rest > 0 then rest = rest - seconds; return end
     local there, battle = on_field()
     if not there then
         if battle and foot then known = foot end
+        local left = trail and { map = home, at = before or trail.now } or away
         if #team > 0 then drop("not on the field") end
+        away = not battle and left or nil
+        if away and smtvv.external_reference.BPL_IsBattleExcuting() then away = nil end         -- a battle on a map of its own
         trail, wait, fought, foot = nil, 1, battle or fought, nil
         return
     end
@@ -637,7 +659,11 @@ local function step(player, seconds)
         fought = nil
     end
     local now = call(player, "K2_GetPawn")
-    if trail and now ~= pawn then drop("the map changed"); wait = 1 end
+    if trail and now ~= pawn then
+        local left = { map = home, at = before or trail.now }
+        drop("the map changed")
+        away, wait = left, 1
+    end
     for _, one in ipairs(team) do
         if not one:alive() then drop("lost"); wait = 1; break end
     end
@@ -669,6 +695,16 @@ local function step(player, seconds)
     end
     if not now then return end
     if not trail then
+        look_again = look_again - seconds
+        if away and effects and look_again <= 0 then            -- at once, before the hero walks away from it
+            look_again = 0.25
+            local journey, _, far = travel.arrived(call(now, "K2_GetActorLocation"), away.map == smtvv.map_data.GetMapID() and away.at or nil)
+            if journey then
+                log(("came by leyline, %.0f cm away"):format(far))
+                away, moved, dim = nil, true, 1              -- the second before they are made counts
+                read_party()
+            end
+        end
         wait = wait - seconds
         if wait > 0 then return end
         if pawn ~= now then pawn, foot, still = now, nil, {} end
@@ -677,6 +713,7 @@ local function step(player, seconds)
         if not foot then return end         -- waits until the hero stands on the ground
         if not fresh then read_party() end
         start_trail(feet())
+        away, home = nil, smtvv.map_data.GetMapID()
     end
     follow_all(seconds, free)
     if free then motions.step(team, seconds, name_of) end
@@ -737,7 +774,11 @@ infinifusion.tick.on(function(frame)
 end)
 
 infinifusion.every(1, function()
-    local ok, why = pcall(function() if on_field() then here = here + 1; read_party() end end)
+    local ok, why = pcall(function() if on_field() then
+        here = here + 1
+        read_party()
+        if trail and not hidden and not dim then travel.learn() end
+    end end)
     if not ok then log("cannot read the party: " .. tostring(why)) end
 end)
 
