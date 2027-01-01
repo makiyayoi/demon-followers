@@ -30,11 +30,11 @@ local LEAVE = { name = "resume", type = "number", default = 4.8, min = 2, max = 
              ["zh-Hans"] = "停下后恶魔会原地等待，离开这么远后再次跟随\n数值越大，在附近走动时越不会跟来",
              ["zh-Hant"] = "停下後惡魔會原地等待，離開這麼遠後再次跟隨\n數值越大，在附近走動時越不會跟來" } }
 local EFFECTS = { name = "effects", type = "toggle", default = true, title = "Summon Effects", enabled_by = "enabled",
-    help = { ja = "ついて来始めたときとパーティの入れ替えで、光や煙の演出を出す\nOFF にすると、静かに現れて消える",
-             en = "Light or smoke when demons first join you or you swap the party\nOff: they come and go quietly",
-             ko = "처음 따라올 때와 파티를 교체할 때 빛이나 연기 연출을 표시합니다\n끄면 조용히 나타나고 사라집니다",
-             ["zh-Hans"] = "恶魔开始跟随或更换队伍时，显示光或烟雾的效果\n关闭后会安静地出现和消失",
-             ["zh-Hant"] = "惡魔開始跟隨或更換隊伍時，顯示光或煙霧的效果\n關閉後會安靜地出現和消失" } }
+    help = { ja = "ついて来始めたとき、入れ替え、龍脈の移動、ロードで演出を出す\nOFF にすると、静かに現れて消える",
+             en = "Light or smoke when demons join you, after leylines and loading\nOff: they come and go quietly",
+             ko = "따라올 때, 파티 교체, 용맥 이동, 로드 후에 연출을 표시합니다\n끄면 조용히 나타나고 사라집니다",
+             ["zh-Hans"] = "开始跟随、更换队伍、龙脉移动和读档后，显示出现的效果\n关闭后会安静地出现和消失",
+             ["zh-Hant"] = "開始跟隨、更換隊伍、龍脈移動和讀檔後，顯示出現的效果\n關閉後會安靜地出現和消失" } }
 local TALK_TITLE = { type = "header", title = "Conversation" }
 local TALK = { name = "talk", type = "toggle", default = false, title = "Talk to Demons", enabled_by = "enabled",
     help = { ja = "近くで向き合うと「話す」が出て、会話できる\n話の内容は、悪魔や場所、月などで変わる",
