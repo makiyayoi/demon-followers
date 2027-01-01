@@ -15,8 +15,9 @@ local function V(v) return {X=v.X,Y=v.Y,Z=v.Z} end
 local function hook(n) return {on=function(w,f) HOOK[n]=f end} end
 -- In place of yayoi-mcm. Tells ON, LOOKING, PICK and SHAPE as if they were changed on the screen
 local TOLD ME="makiyayoi.demon-followers"
-local function MCM(id) assert(id=="makiyayoi.yayoi-mcm") return {send=function(c,m) assert(c=="makiyayoi.field-free-camera" and m.from==ME) MAIL[#MAIL+1]=m end,message={on=function(_,f) MESSAGE=f end},changed={on=function(_,f) CHANGED=f end},viewing={on=function(_,f) VIEWING=f end},
+local function MCM(id) assert(id=="makiyayoi.yayoi-mcm") return {send=function(c,m) assert(m.from==ME) if c=="makiyayoi.demon-nicknames" then ASKED[#ASKED+1]=m return end assert(c=="makiyayoi.field-free-camera") MAIL[#MAIL+1]=m end,message={on=function(_,f) HEAR[#HEAR+1]=f end},changed={on=function(_,f) CHANGED=f end},viewing={on=function(_,f) VIEWING=f end},
  register=function(i,t) assert(i==ME) REG=t local o={enabled=ON,formation=SHAPE,talk=TALK,distance=SPREAD,resume=RESUME} for _,x in ipairs(t.items) do if x.page then assert(x.default==100 and not x.value and not x.store) o[x.name]=KEPT[x.name] or 100 end end return o end} end
+HEAR={} ASKED={} function MESSAGE(e) for _,f in ipairs(HEAR) do f(e) end end
 MAIL={} function tell_us(event,action,to) MESSAGE({arguments={"makiyayoi.field-free-camera",{event=event,to=to or ME,action=action}}}) end      -- the messages of the free camera
 KEPT={}                             -- the sizes that yayoi-mcm remembers for each save
 function set(k,v) if k:find("^size_") then KEPT[k]=v~=100 and v or nil end CHANGED({arguments={ME,k,v}}) end
@@ -458,7 +459,13 @@ ok("Talk: the rows read and the rows written are exactly the same for every talk
 ok("Talk: the amount given to the game is small, whatever the number of demons", "#SCRIPT.commands<70 and SCRIPT.messages==nil and SLOTS==18")
 run("IDS[8]=75 MAP=62 form2({8,255,255}) to(75) frames(200) press() frames(4) N1=last():match('_(%l+)$') for _,t in ipairs(LOADEDMOD.talk.talks(75)) do if t.name==N1 then T1=t end end")
 ok("Talk: the lines of the chosen talk are there with name and voice before it starts", "PROPS.EventScript and TEXTS[1].MessageTextPages[1]:find((T1.open[1] or T1.open).ja,1,true) and TEXTS[1].MessageTextPages[1]:find('^<chara 75>\\n<voice dev') and TEXTS[1].MessagePageData[1].Name=='75' and TEXTS[1].MessagePageData[1].Cue:find('^/Game/Sound/.*%.dev')")
-run("over() frames(90) CHECK={} for _,x in ipairs{{'zh-Hant-TW','zh-Hant'},{'ko','ko'},{'de','en'},{'en-US','en'}} do LANGUAGE=x[1] local t=LOADEDMOD.talk.filled(75,T1) CHECK[#CHECK+1]=t.text1.text==T1.answers[1].text[x[2]] end LANGUAGE='ja'")
+run("PLATE=function(t) local c={self='/T.Talk',ReturnValue=t} HOOKS.GetText_0(c) return c.ReturnValue end CALLED=function(m,c) m.answer=m.answer or 'name' m.to=m.to or ME MESSAGE({arguments={c or 'makiyayoi.demon-nicknames',m}}) end")
+ok("Nickname: asked for at the start of a talk. Without an answer the name stays", "#ASKED>0 and ASKED[#ASKED].ask=='name' and ASKED[#ASKED].demon==75 and PLATE('N75')=='N75'")
+run("CALLED{demon=75,name='X',to='author.other'} CALLED({demon=75,name='X'},'author.other') CALLED{demon=58,name='X'} CALLED{demon=75,name='X',answer='level'} CALLED{demon=75} CALLED{demon=75,name=''} A=PLATE('N75') CALLED{demon=75,name='Pochi',more=1} B=PLATE('N75') C=PLATE('N58') D=PLATE('')")
+ok("Nickname: only the answer for this demon counts, and only its own name is replaced", "A=='N75' and B=='Pochi' and C=='N58' and D==''")
+run("over() frames(2) A=PLATE('N75') frames(60) B=PLATE('N75') CALLED{demon=75,name='Late'} C=PLATE('N75')")
+ok("Nickname: it stays until the window is gone, and not in the talks of others after that", "A=='Pochi' and B=='N75' and C=='N75' and has('error')==false")
+run("frames(90) CHECK={} for _,x in ipairs{{'zh-Hant-TW','zh-Hant'},{'ko','ko'},{'de','en'},{'en-US','en'}} do LANGUAGE=x[1] local t=LOADEDMOD.talk.filled(75,T1) CHECK[#CHECK+1]=t.text1.text==T1.answers[1].text[x[2]] end LANGUAGE='ja'")
 ok("Talk: lines are in the language of the game, or English if there are none", "CHECK[1] and CHECK[2] and CHECK[3] and CHECK[4]")
 run("FAULTY=true B=BEGUN press() frames(60) W1=BEGUN frames(120) FAULTY=false")
 ok("Talk: if the lines do not arrive, it does not start, gives up after 2 seconds and leaves the controls alone", "B==BEGUN and not IGNORE and has('the texts did not arrive')")

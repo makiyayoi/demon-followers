@@ -1,6 +1,7 @@
 -- Talking to a demon that follows. The window, the answers, the name, the voice, the camera and the pause are the game's own:
 -- a script actor of the game (as every NPC has one) runs commands this mod adds to a script table. The texts are in talk_lines.lua.
 local lines = require "talk_lines"
+local nickname = require "nickname"
 local get, call = unreal.object.get, unreal.object.call
 local log = infinifusion.log
 
@@ -284,6 +285,7 @@ local function start(one, count)
     end
     table.sort(messages, function(a, b) return a.MessageID < b.MessageID end)
     close()
+    nickname.ask(one.id)
     sound("ActionWindowDecide")
     log(("talk: %d %s"):format(one.id, talk.name))
     running = { one = one, actor = base.actor, time = 0, texts = texts, lines = all, row = row, tags = {
@@ -314,7 +316,10 @@ end
 -- The demon that is being talked to (figure), nil without a talk. To be called every frame.
 function M.poll(seconds)
     clock, ended = clock + seconds, ended + seconds
-    if not running then return nil end
+    if not running then
+        if ended > 0.5 then nickname.forget() end       -- the window needs a moment to go
+        return nil
+    end
     running.time = running.time + seconds
     if running.texts then
         local ok, what, doubt = pcall(missing)
