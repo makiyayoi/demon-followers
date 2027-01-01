@@ -10,7 +10,6 @@ This is a fan-made mod and has nothing to do with the makers of the game.
 - Change the size of each demon
 - New demons appear with the light or smoke of their race, and demons you swap out leave in a flash
 - Talk to your demons while they follow you. All 275 demons in the game have their own talks in Japanese, English, Korean, Simplified Chinese and Traditional Chinese
-- With the mod Demon Nicknames (optional), a demon talks under the nickname you gave it
 - With the mod [Field Free Camera](https://github.com/makiyayoi/field-free-camera) (optional), you can play their motions one by one
 
 ## Requirements
