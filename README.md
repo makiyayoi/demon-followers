@@ -8,6 +8,7 @@ This is a fan-made mod and has nothing to do with the makers of the game.
 
 - Up to 3 demons follow you, in one of 4 formations: Fan, Column, Flank or Vanguard
 - Change the size of each demon
+- New demons appear with the light or smoke of their race, and demons you swap out leave in a flash
 - Talk to your demons while they follow you. All 275 demons in the game have their own talks in Japanese, English, Korean, Simplified Chinese and Traditional Chinese
 - With the mod Demon Nicknames (optional), a demon talks under the nickname you gave it
 - With the mod [Field Free Camera](https://github.com/makiyayoi/field-free-camera) (optional), you can play their motions one by one
@@ -44,6 +45,7 @@ The mod is off by default, so turn it on first.
 | Demon Sizes | The size of each demon, 10 to 500%. The selected demon stands next to you, so that you can see the change |
 | Follow Distance | How far apart you all are while walking, 60 to 200% |
 | Resume Distance | After you stop, they follow again once you are this far away, 2 to 10 m |
+| Summon Effects | The light, smoke and sound when demons start to follow you or you swap the party (on at first) |
 | Talk to Demons | Talk to a demon that follows you (off at first) |
 
 ### Motions in the free camera
