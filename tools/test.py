@@ -583,7 +583,7 @@ run("swap({6,255,255}) frames(200)")
 ok("Swap of all: three go and one comes", "select(1,effect('cm_200_002'))==3 and select(1,effect('cm_203_000'))==1 and #SHOWN==4 and select(2,one())==1 and seen_well()")
 run("swap({8,6,5}) frames(200) swap({5,6,8}) frames(200)")
 ok("New order: no effect", "#SHOWN==0 and seen_well()")
-for name, a, b in (("battle", "BATTLE=true frames(5)", "BATTLE=false"), ("map", "MAP=10 frames(5)", "MAP=62"), ("menu", "CAMP=true frames(5)", "CAMP=false"), ("loading", "LOADED({start='load'})", ""), ("jump", "P.X=P.X+50000", "")):
+for name, a, b in (("battle", "BATTLE=true frames(5)", "BATTLE=false"), ("map", "MAP=10 frames(5)", "MAP=62"), ("menu", "CAMP=true frames(5)", "CAMP=false"), ("jump", "P.X=P.X+50000", "")):
     run(f"clean() {a} {b} half=false for i=1,240 do frame() for _,x in pairs(ACT) do if x.gone and x.gone>0 and x.gone<1 then half=true end end end")
     ok(f"After a {name}: they fade in without an effect", "#SHOWN==0 and #SOUNDS==0 and half and select(2,one())==3 and seen_well()")
 run("""function until_seen() for i=1,300 do frame() local _,n=one() if n==3 and seen_well() then return i end end return 999 end
@@ -594,7 +594,7 @@ ok("After a battle with the hero in the air, they wait for the ground", "a==0 an
 run("BATTLE=true frames(90) MAP=61 BATTLE=false a=until_seen() MAP=62")
 ok("After a battle that ends on another map, the usual wait", "a>60 and a<120")
 run("BATTLE=true frames(90) LOADED({start='load'}) BATTLE=false a=until_seen()")
-ok("Loading during a battle: the usual wait", "a>60 and a<180")
+ok("Loading during a battle: they come when it is over", "a>40 and a<180")
 run("CAMP=true frames(60) CAMP=false a=until_seen()")
 ok("After a menu they are there within a sixth of a second", "a<=11")
 run("PARTY={8,6,5} frames(240) BATTLE=true frames(5) PARTY={8,7,5} BATTLE=false clean() frames(240)")
@@ -602,7 +602,7 @@ ok("A swap during a battle: no effect", "#SHOWN==0 and nth(1042) and seen_well()
 run("begin(true)")
 ok("With Enabled on in the save, they come back without an effect", "#SHOWN==0 and select(2,one())==3 and seen_well()")
 run("begin(false) LOADED({start='load'}) ON=true frames(240)")
-ok("Loading a save with Enabled on: no effect", "#SHOWN==0 and select(2,one())==3 and seen_well()")
+ok("Loading a save with Enabled on: all 3 come with an effect", "#SHOWN==3 and select(2,one())==3 and seen_well()")
 run("begin(true) clean() swap({6,7,5}) frames(50) n=#SHOWN walk(120,10) frames(240)")
 ok("Running off in the middle: back in formation", "#SHOWN==2 and seen_well() and P.X-nth(1042).at.X<400 and nth(1042).motion=='IDLE01'")
 run("swap({8,6,5}) frames(33) CAMP=true frames(3) a=select(2,one()) CAMP=false frames(240)")
@@ -617,16 +617,17 @@ run("begin(true) set('size_44',200) CAMP=true frames(30) CAMP=false frames(60) s
 ok("The effect is as large as the demon", "select(2,effect('cm_203_000')).size==2")
 run("WALL=true begin(false) ON=true frames(200) a=#SHOWN WALL=false walk(120,10) frames(200)")
 ok("Beside a wall: no light where nobody is seen, and they are there later", "a==0 and seen_well()")
-# by leyline. The hero comes 4 m beside it
+# by leyline and after loading. The hero comes 4 m beside it
 run("""leyline(0) leyline(90000) leyline(200000) LIGHT=0
+NONE,IN,DARK='E_UI_FADE_STATE::E_UI_FADE_STATE_NONE','E_UI_FADE_STATE::E_UI_FADE_STATE_IN','E_UI_FADE_STATE::E_UI_FADE_STATE_FADE' FADE=NONE
 function leave() IGNORE=true frames(30) end
 function come(n) IGNORE=false clean() frames(n or 240) end
 function fly(x,n) leave() P.X=x+400 frames(30) come(n) end
 begin(true) fly(90000)""")
 ok("Leyline on the same map: all 3 come with an effect, one after the other, in formation", "#SHOWN==3 and #SOUNDS==3 and SHOWN[2].when-SHOWN[1].when>=14 and select(2,one())==3 and seen_well() and SHAPES.fan() and math.abs(SHOWN[1].at.X-P.X)<1000")
-run("FADE='E_UI_FADE_STATE::2' fly(200000,90) a=#SHOWN n=0 for _,x in pairs(ACT) do if not x.hidden then n=n+1 end end FADE='E_UI_FADE_STATE::0' frames(150)")
+run("FADE=DARK fly(200000,90) a=#SHOWN n=0 for _,x in pairs(ACT) do if not x.hidden then n=n+1 end end FADE=NONE frames(150)")
 ok("They wait until the picture is bright", "a==0 and n==0 and #SHOWN==3 and seen_well()")
-run("FADE='E_UI_FADE_STATE::2' fly(0,300) FADE='E_UI_FADE_STATE::0' frames(61)")
+run("FADE=DARK fly(0,300) FADE=NONE frames(61)")
 ok("But not for more than 3 seconds", "#SHOWN==3 and seen_well()")
 run("a=FADE FADE=nil fly(90000) FADE=a")
 ok("Without an answer about the picture they come after a second", "#SHOWN==3 and seen_well() and not has('error 1')")
@@ -649,8 +650,27 @@ ok("After a battle that puts the hero to another leyline: no effect", "#SHOWN==0
 run("CAMP=true frames(60) CAMP=false come()")
 ok("After a menu beside a leyline: no effect", "#SHOWN==0 and seen_well()")
 run("MAP=10 frames(10) LOADED({start='load'}) MAP=62 P.X=400 come()")
-ok("After loading beside a leyline: no effect", "#SHOWN==0 and select(2,one())==3 and seen_well()")
-run("leave() MAP=10 frames(10) MAP=63 IGNORE=false frames(70) CAMP=true frames(10) CAMP=false clean() frames(240) a=seen_well() swap({8,6,5}) frames(200)")
+ok("After loading: all 3 with an effect", "#SHOWN==3 and select(2,one())==3 and seen_well()")
+# as in the game: dark, a second of getting bright, and then the controls
+run("""function bright(move) clean() leave() FADE=DARK frames(20) move() frames(40) FADE=IN t=T frames(60) FADE=NONE frames(3) IGNORE=false u=T frames(200) end
+function fine() return #SHOWN==3 and SHOWN[1].when-t>=38 and SHOWN[1].when-t<=48 and SHOWN[1].when<u and select(2,one())==3 and seen_well() and SHAPES.fan() end
+MAP=62 P.X=400 frames(200) bright(function() P.X=90400 end)""")
+ok("Same map: they begin while the picture gets bright, before the controls are back", "fine()")
+run("bright(function() MAP=10 frames(20) P.X=200400 MAP=63 end)")
+ok("Another map: the same", "fine()")
+run("bright(function() LOADED({start='load'}) MAP=10 frames(20) P.X=5000 MAP=62 end)")
+ok("Loading, away from any leyline: the same", "fine()")
+run("bright(function() P.X=150000 end) a=#SHOWN bright(function() P.X=5000 end)")
+ok("Put to a place without a leyline: no effect, and nobody before the controls are back", "a==0 and #SHOWN==0 and seen_well()")
+run("LOADED({start='load'}) MAP=10 frames(100) MAP=62 clean() frames(240)")
+ok("Loaded elsewhere, going to the field later: no effect", "#SHOWN==0 and select(2,one())==3 and seen_well()")
+run("IGNORE=true LOADED({start='load'}) frames(70) BATTLE=true frames(30) IGNORE=false BATTLE=false clean() frames(240)")
+ok("A battle right after loading: no effect", "#SHOWN==0 and select(2,one())==3 and seen_well()")
+run("LOADED({start='load'}) IGNORE=true CAMP=true FADE=IN frames(100) a=select(2,one()) FADE=NONE CAMP=false IGNORE=false frames(240)")
+ok("A menu that gets bright: nobody comes while it is open", "a==0 and seen_well()")
+run("EFFECTS=false set('effects',false) bright(function() LOADED({start='load'}) end) a=#SHOWN EFFECTS=true set('effects',true)")
+ok("Summon Effects off: nothing after loading", "a==0 and select(2,one())==3 and seen_well()")
+run("P.X=90400 leave() MAP=10 frames(10) MAP=63 IGNORE=false frames(70) CAMP=true frames(10) CAMP=false clean() frames(240) a=seen_well() swap({8,6,5}) frames(200)")
 ok("A menu just after a journey: nothing is left hidden", "a and seen_well() and select(2,one())==3")
 run("leave() P.X=90400 IGNORE=false frames(5) BATTLE=true frames(30) BATTLE=false come()")
 ok("A battle just after a journey: no effect", "#SHOWN==0 and seen_well() and select(2,one())==3")

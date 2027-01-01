@@ -41,9 +41,12 @@ local late = 0                      -- how long some of the party have been miss
 local away                          -- the hero went off the map, not into a battle: { map =, at = } where it was. nil otherwise
 local aside                         -- where the hero was before it was put to a place without a leyline on the same map (the Demon Haunt)
 local home                          -- the map of the trail
-local moved = false                 -- whether the hero came by leyline: then they come with an effect although they only come back
+local moved = false                 -- whether the hero came by leyline, or a save was loaded: then they come with an effect although they only come back
 local dim                           -- seconds they have waited for the picture to be bright after that. nil otherwise
 local look_again = 0                -- seconds until the next look for a leyline
+local early                         -- seconds since they began to come before the controls are back, while the picture gets bright. nil otherwise
+local looked                        -- whether it was checked where the hero is, since they were hidden
+local elsewhere = 0                 -- seconds the hero has walked on a map without followers
 local fought, known                 -- the map of the battle that made them go, and the height of the hero's feet before it. nil otherwise
 local errors, rest = 0, 0           -- number of unexpected failures, and seconds left to rest
 local fine = 0                      -- seconds they have followed since the last failure. After 60, the failures are forgotten
@@ -304,10 +307,11 @@ end
 local function welcome(seconds)
     turn = turn - seconds
     if late > 0 and late < 2 then return end
+    if not effects then dim = nil end
     if dim then
         dim = dim + seconds
         if not travel.bright(dim) then return end
-        log(("the picture is bright after %.1f s"):format(dim))
+        log(("the picture is bright: waited %.2f s, getting bright for %.2f s, controls are back: %s"):format(dim, travel.fading, tostring(not early)))
         dim = nil
     end
     for i, place in ipairs(targets()) do
@@ -570,9 +574,9 @@ local function follow_all(seconds, free)
         local left = aside or last
         local journey, there, far = travel.arrived(at, left)
         log(("leyline %.0f cm away, journey: %s"):format(far or -1, tostring(journey)))
-        aside = not there and left or nil
+        aside = not there and not moved and left or nil
         start_trail(at)
-        journey = journey and effects
+        journey = (journey or moved) and effects        -- moved: the game put the hero to its place only after loading
         if journey then dim = 0 end
         for _, one in ipairs(team) do one:arrive(journey, journey) end
         jump = 0
@@ -607,7 +611,7 @@ local function follow_all(seconds, free)
         waiting.layout = layout
         for _, one in ipairs(team) do one.home = nil end
     end
-    if free then talk.pause() else talk.look(team, at, call(pawn, "GetActorForwardVector"), pace, seconds) end
+    if free or early then talk.pause() else talk.look(team, at, call(pawn, "GetActorForwardVector"), pace, seconds) end
     for i, place in ipairs(goals) do
         local one = team[i]
         if one.coming and one.coming.effect and not one.coming.waits and one.last then       -- stays where its effect is
@@ -634,6 +638,36 @@ local function name_of(id)
     return ok and type(text) == "string" and text ~= "" and text or "No." .. id
 end
 
+-- The hero came from another map: looks whether by leyline. At once, before the hero walks away from it.
+local function look_for_leyline(now, seconds)
+    look_again = look_again - seconds
+    if not (away and effects and now and look_again <= 0) then return end
+    look_again = 0.25
+    local journey, _, far = travel.arrived(call(now, "K2_GetActorLocation"), away.map == smtvv.map_data.GetMapID() and away.at or nil)
+    if not journey then return end
+    log(("came by leyline, %.0f cm away"):format(far))
+    away, moved, dim = nil, true, 0
+    read_party()
+end
+
+-- After a journey or loading, the controls come back only when the picture is quite bright. Whether they may come before that.
+local function may_come(why, now, seconds)
+    if why ~= "buttons" and why ~= "walking" or not now or not effects then return false end
+    if smtvv.camp.IsCampOpen() or unreal.gameplay_statics.IsGamePaused() then return false end
+    if early then
+        early = early + seconds
+        return early < 2
+    end
+    if travel.poll(0) ~= "in" then return false end
+    if trail and not looked and not moved and before then
+        looked = true
+        local at = call(now, "K2_GetActorLocation")
+        if not travel.arrived(at, aside or before) then return false end
+    elseif not moved then return false end
+    early = 0
+    return true
+end
+
 local function step(player, seconds)
     local partner = talk.poll(seconds)
     figure.tick(seconds)
@@ -649,8 +683,13 @@ local function step(player, seconds)
         if battle and foot then known = foot end
         local left = trail and { map = home, at = before or trail.now } or away
         if #team > 0 then drop("not on the field") end
-        away = not battle and left or nil
-        if away and smtvv.external_reference.BPL_IsBattleExcuting() then away = nil end         -- a battle on a map of its own
+        away, early = not battle and left or nil, nil
+        if (away or moved) and smtvv.external_reference.BPL_IsBattleExcuting() then away, battle = nil, true end         -- a battle on a map of its own
+        if battle and here >= 1 then moved, dim = false, nil end          -- not one that was still going on while loading
+        if moved then                   -- loaded at a place without followers: going to the field later is not loading
+            elsewhere = not busy(player) and call(player, "K2_GetPawn") and elsewhere + seconds or 0
+            if elsewhere >= 1 then moved, dim = false, nil end
+        end
         trail, wait, fought, foot = nil, 1, battle or fought, nil
         return
     end
@@ -662,8 +701,10 @@ local function step(player, seconds)
     if trail and now ~= pawn then
         local left = { map = home, at = before or trail.now }
         drop("the map changed")
-        away, wait = left, 1
+        away, wait, early = left, 1, nil
     end
+    if hidden or dim or moved then travel.poll(seconds) end
+    if not trail then look_for_leyline(now, seconds) end
     for _, one in ipairs(team) do
         if not one:alive() then drop("lost"); wait = 1; break end
     end
@@ -678,6 +719,11 @@ local function step(player, seconds)
         for _, one in ipairs(team) do one.seeing = nil end      -- looks at the hero again, in case the talk changed that
         return
     end
+    if may_come(why, now, seconds) then why = nil
+    elseif early then
+        if not why then log(("the controls are back after %.2f s"):format(early)) end
+        early = nil
+    end
     if why then
         motions.stop(team)
         talk.pause()
@@ -689,22 +735,13 @@ local function step(player, seconds)
     end
     if hidden then
         log("back from: " .. hidden)
-        hidden = nil
+        hidden, looked = nil, nil
         for _, one in ipairs(team) do if not (one.coming and one.coming.waits) then one:arrive(false) end end
         read_party()                -- if the party changed in the menu, applies it as soon as that closes
     end
     if not now then return end
     if not trail then
-        look_again = look_again - seconds
-        if away and effects and look_again <= 0 then            -- at once, before the hero walks away from it
-            look_again = 0.25
-            local journey, _, far = travel.arrived(call(now, "K2_GetActorLocation"), away.map == smtvv.map_data.GetMapID() and away.at or nil)
-            if journey then
-                log(("came by leyline, %.0f cm away"):format(far))
-                away, moved, dim = nil, true, 1              -- the second before they are made counts
-                read_party()
-            end
-        end
+        if moved and effects then wait = 0 end         -- they wait for the picture, which takes as long
         wait = wait - seconds
         if wait > 0 then return end
         if pawn ~= now then pawn, foot, still = now, nil, {} end
@@ -777,7 +814,6 @@ infinifusion.every(1, function()
     local ok, why = pcall(function() if on_field() then
         here = here + 1
         read_party()
-        if trail and not hidden and not dim then travel.learn() end
     end end)
     if not ok then log("cannot read the party: " .. tostring(why)) end
 end)
@@ -785,5 +821,6 @@ end)
 save.loaded.on(function(game)
     drop("a save was loaded")
     wait, here, fought, known = 1, 0, nil, nil
+    moved, dim, early, looked, elsewhere = true, 0, nil, nil, 0
     log("loaded (" .. tostring(game.start) .. "), left from before: " .. figure.sweep())
 end)

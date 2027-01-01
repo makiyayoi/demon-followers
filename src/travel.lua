@@ -28,20 +28,28 @@ function M.arrived(at, left)
     return there and not (left and distance(left, at) < SAME), there, far
 end
 
--- The black picture of the game. What it says while nothing is going on is learned during play.
-local usual
-local function state()
-    local ok, now = pcall(call, FADE, "GetFadeState")
-    return ok and now ~= nil and tostring(now) or nil
-end
-function M.learn() usual = state() end
+-- The black picture of the game: none, out (getting dark), fade (dark), in (getting bright). nil if the game does not tell.
+local NAMES = { ["0"] = "none", ["1"] = "out", ["2"] = "in", ["3"] = "fade" }
+local ENOUGH = 0.7      -- it takes a second to get bright. From here on, the hero is seen well
+local picture
+M.fading = 0            -- seconds it has been getting bright
 
--- Whether the picture is bright again, waited seconds after the controls came back. Never waits for long.
+-- To be called every frame while it matters. Gives the picture.
+function M.poll(seconds)
+    local ok, now = pcall(call, FADE, "GetFadeState")
+    now = ok and now ~= nil and tostring(now) or ""
+    now = now:match("(%w+)$") or ""             -- the last word of E_UI_FADE_STATE_IN, or a number
+    picture = NAMES[now] or now:lower()
+    if picture ~= "none" and picture ~= "out" and picture ~= "in" and picture ~= "fade" then picture = nil end
+    M.fading = picture == "in" and M.fading + seconds or 0
+    return picture
+end
+
+-- Whether the picture is bright enough, after they waited so many seconds. Never waits for long.
 function M.bright(waited)
-    if waited >= 3 then return true end
-    local now = usual and state()
-    if not now then return waited >= 1 end
-    return waited >= 0.3 and now == usual
+    if waited >= 3 or picture == "none" then return true end
+    if not picture then return waited >= 1 end
+    return picture == "in" and M.fading >= ENOUGH
 end
 
 return M
