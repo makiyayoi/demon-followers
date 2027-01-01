@@ -656,7 +656,14 @@ run("""function bright(move) clean() leave() FADE=DARK frames(20) move() frames(
 function fine() return #SHOWN==3 and SHOWN[1].when-t>=38 and SHOWN[1].when-t<=48 and SHOWN[1].when<u and select(2,one())==3 and seen_well() and SHAPES.fan() end
 MAP=62 P.X=400 frames(200) bright(function() P.X=90400 end)""")
 ok("Same map: they begin while the picture gets bright, before the controls are back", "fine()")
-run("bright(function() MAP=10 frames(20) P.X=200400 MAP=63 end)")
+run("""function menu(move) clean() leave() FADE=IN frames(20) FADE=NONE frames(60) FADE=DARK frames(20) FADE=IN frames(20) FADE=NONE frames(30) bright(move) end
+menu(function() P.X=400 end)""")
+ok("Same map, after the menu of the leyline got bright: the same", "fine()")
+run("menu(function() P.X=150000 end) a=#SHOWN menu(function() P.X=400 end)")
+ok("The same menu into the Demon Haunt and back: no effect", "a==0 and #SHOWN==0 and seen_well()")
+run("menu(function() end)")
+ok("The menu of the leyline without a journey: no effect", "#SHOWN==0 and seen_well()")
+run("P.X=90400 frames(200) bright(function() MAP=10 frames(20) P.X=200400 MAP=63 end)")
 ok("Another map: the same", "fine()")
 run("bright(function() LOADED({start='load'}) MAP=10 frames(20) P.X=5000 MAP=62 end)")
 ok("Loading, away from any leyline: the same", "fine()")

@@ -45,7 +45,7 @@ local moved = false                 -- whether the hero came by leyline, or a sa
 local dim                           -- seconds they have waited for the picture to be bright after that. nil otherwise
 local look_again = 0                -- seconds until the next look for a leyline
 local early                         -- seconds since they began to come before the controls are back, while the picture gets bright. nil otherwise
-local looked                        -- whether it was checked where the hero is, since they were hidden
+local looked                        -- whether it was checked where the hero is, since the picture began to get bright
 local elsewhere = 0                 -- seconds the hero has walked on a map without followers
 local fought, known                 -- the map of the battle that made them go, and the height of the hero's feet before it. nil otherwise
 local errors, rest = 0, 0           -- number of unexpected failures, and seconds left to rest
@@ -658,7 +658,7 @@ local function may_come(why, now, seconds)
         early = early + seconds
         return early < 2
     end
-    if travel.poll(0) ~= "in" then return false end
+    if travel.poll(0) ~= "in" then looked = nil; return false end           -- the menu of the leyline gets bright too, before the journey
     if trail and not looked and not moved and before then
         looked = true
         local at = call(now, "K2_GetActorLocation")
