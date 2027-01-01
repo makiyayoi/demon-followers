@@ -4,7 +4,7 @@
 local get, call = unreal.object.get, unreal.object.call
 local veil = {}
 
-veil.SOFT, veil.GO = 0.3, 0.5               -- seconds in which a demon fades in without an effect, and in which it fades out
+veil.SOFT, veil.GO = 0.15, 0.5               -- seconds in which a demon fades in without an effect, and in which it fades out
 local FADE = { "[S] State_Dead" }           -- 0 = there, 1 = not to be seen
 local BODY = 0.7                            -- seconds in which the game lets the body appear
 local PARTICLES, SOUNDS = "/Game/Design/Effect/Particles/", "/Game/Sound/CueSheet/Field/fld_common/fld_dvl_spawn_"

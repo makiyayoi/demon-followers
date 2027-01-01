@@ -37,14 +37,18 @@ local fresh = false                 -- whether the party was read since then
 local here = 0                      -- seconds on the field since a save was loaded
 local turn = 0                      -- seconds until the next of those that wait to appear
 local late = 0                      -- how long some of the party have been missing
+local fought, known                 -- the map of the battle that made them go, and the height of the hero's feet before it. nil otherwise
 local errors, rest = 0, 0           -- number of unexpected failures, and seconds left to rest
 local fine = 0                      -- seconds they have followed since the last failure. After 60, the failures are forgotten
 
 ---------------------------------------------------------------- state
 
+-- Second: the map if there is a battle.
 local function on_field()
     local map = smtvv.map_data.GetMapID()
-    return map >= 60 and map <= 64 and not smtvv.external_reference.BPL_IsBattleExcuting()
+    if map < 60 or map > 64 then return false end
+    if smtvv.external_reference.BPL_IsBattleExcuting() then return false, map end
+    return true
 end
 
 -- Why to hide them. nil during normal play on the field.
@@ -269,11 +273,11 @@ local function match_party(seconds, eye)
     end end
     team = new
     late = lacking and late + seconds or 0
-    if fresh and #party > 0 and not lacking then quiet = false end      -- all are back: who comes now is new
+    if fresh and #party > 0 and not lacking then quiet, known = false, nil end      -- all are back: who comes now is new
     wait = wait - seconds
     if gone > 0 then turn = 0.3 end                                     -- the next one is seen when the first has left its place
     if missing and wait <= 0 then
-        wait = quiet and 0.1 or 0       -- new ones were loaded beforehand. At once, so that the others do not change places twice
+        wait = quiet and not known and 0.1 or 0       -- new ones were loaded beforehand, and those from before a battle still are. At once, so that the others do not change places twice
         local at = trail:at(0)
         local one, why = figure.spawn(missing, at, call(pawn, "K2_GetActorRotation").Yaw, percent_of(missing) / 100)
         if one then
@@ -621,10 +625,16 @@ local function step(player, seconds)
         return
     end
     if rest > 0 then rest = rest - seconds; return end
-    if not on_field() then
+    local there, battle = on_field()
+    if not there then
+        if battle and foot then known = foot end
         if #team > 0 then drop("not on the field") end
-        trail, wait = nil, 1
+        trail, wait, fought, foot = nil, 1, battle or fought, nil
         return
+    end
+    if fought then                      -- back from a battle on the same map: everything is still loaded, so they come at once
+        if fought == smtvv.map_data.GetMapID() and known then wait = 0 else known = nil end
+        fought = nil
     end
     local now = call(player, "K2_GetPawn")
     if trail and now ~= pawn then drop("the map changed"); wait = 1 end
@@ -662,8 +672,10 @@ local function step(player, seconds)
         wait = wait - seconds
         if wait > 0 then return end
         if pawn ~= now then pawn, foot, still = now, nil, {} end
-        measure(seconds)
+        local _, d = measure(seconds)
+        if not foot and known and d and math.abs(d - known) <= 10 then foot = known end         -- as before the battle: the hero stands
         if not foot then return end         -- waits until the hero stands on the ground
+        if not fresh then read_party() end
         start_trail(feet())
     end
     follow_all(seconds, free)
@@ -731,6 +743,6 @@ end)
 
 save.loaded.on(function(game)
     drop("a save was loaded")
-    wait, here = 1, 0
+    wait, here, fought, known = 1, 0, nil, nil
     log("loaded (" .. tostring(game.start) .. "), left from before: " .. figure.sweep())
 end)
